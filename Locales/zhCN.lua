@@ -194,6 +194,9 @@ ns.RegisterLocale("zhCN", {
     ["Right"] = "右",
     ["Spark at the fill's edge"] = "填充边缘的亮点",
     ["Smooth fill"] = "平滑填充",
+    ["POISONS"] = "毒药",
+    ["Flash when a poison is missing"] = "缺毒时闪烁",
+    ["A hand with no charges left, no time left, or no poison turns grey, with a red edge, a mark and the word under it. On: the edge pulses. Off: the edge stays lit."] = "次数用完、时间到了或没有毒药时，图标变灰，带红边和感叹号，下面写涂毒。开启时红边闪烁，关闭时红边常亮。",
     ["SHARPENING STONES"] = "磨刀石",
     ["Watch sharpening stones"] = "监控磨刀石",
     ["The main-hand stone sits on the top-left corner of the left poison, the off-hand stone on the top-right corner of the right poison. The icon is the stone on that weapon, and the time left sits above it. With no stone the icon dims and reads as missing."] = "主手磨刀石在左侧毒药的左上角，副手在右侧毒药的右上角。图标用这只手上的磨刀石，上面是剩余时间。没有磨刀石时图标变暗，并显示未磨。",
@@ -266,7 +269,7 @@ ns.RegisterLocale("zhCN", {
     -- Cooldowns
     ["BUFF TRACKER"] = "增益追踪",
     ["Track buffs"] = "追踪增益",
-    ["A row above the skill icons. Venom, and weapon-enchant procs that leave a buff with a duration (Crusader). Each icon is half a skill icon, with the seconds left in yellow in the middle. Unlock the HUD to drag the whole row. Procs with no duration, such as Fiery Weapon, stay hidden."] = "技能图标上方的一排。毒针，以及会留下持续时间的武器附魔触发（十字军）。图标是技能图标的一半，正中是黄色剩余秒数。解锁 HUD 后可以拖动整排。没有持续时间的触发（例如烈焰武器）不会出现。",
+    ["A row above the skill icons. Venom, and weapon procs that leave a buff with a duration (Crusader, Felstriker). The icon is the one the game uses for that proc. Each icon is half a skill icon, with the seconds left in yellow in the middle. Unlock the HUD to drag the whole row. Procs with no duration, such as Fiery Weapon, stay hidden."] = "技能图标上方的一排。毒针，以及会留下持续时间的武器触发（十字军、恶魔之击）。图标用游戏里该次触发的图标。图标是技能图标的一半，正中是黄色剩余秒数。解锁 HUD 后可以拖动整排。没有持续时间的触发（例如烈焰武器）不会出现。",
     ["MH"] = "主",
     ["OH"] = "副",
     ["Drag"] = "拖动",

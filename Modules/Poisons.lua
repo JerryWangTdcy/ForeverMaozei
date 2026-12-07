@@ -35,8 +35,9 @@
 -- ================================================================================================
 -- Weapon poisons beside the energy bar: main hand on the left, off hand on the right.
 -- The icons stay up. Charges sit on the icon; the time left sits under it. With no charges
--- left, or no time left, or no poison at all, the icon turns grey and the line under it
--- reads "apply poison".
+-- left, or no time left, or no poison at all, the icon turns grey, gains a red edge and a
+-- mark, and the line under it reads "apply poison" on a red plate. primary.poisonFlash
+-- pulses that edge; off leaves it lit.
 -- Sharpening stones, when primary.whetstone is on, sit on the outer top corner of each
 -- poison: top-left of the main-hand icon, top-right of the off-hand icon. The icon
 -- is that stone's item (asked of the client), and the time left sits above it. A hand with
@@ -57,6 +58,8 @@ local MISSING_STONE = 135249 -- Rough Sharpening Stone, the empty-hand marker
 local FALLBACK_POISON = 132273 -- Instant Poison, until that hand has had a real one
 local STONE_AMBER = { 1, 0.78, 0.25, 1 }
 local POISON_GREY = { 0.45, 0.45, 0.45, 1 }
+local POISON_RED = { 1, 0.22, 0.18, 1 }
+local FLASH_PERIOD = 1.2
 
 -- SpellItemEnchantment ID (and, where the record points at one, its effect spell) to the
 -- item that was used. The icon is read from that item, so each stone keeps its own picture.
@@ -146,8 +149,22 @@ local function CreateStoneIcon()
     return frame
 end
 
+local function AddAlert(frame)
+    local holder = frame.chargeText:GetParent()
+    local mark = holder:CreateFontString(nil, "OVERLAY")
+    mark:Hide()
+    frame.alertMark = mark
+    local plate = holder:CreateTexture(nil, "ARTWORK")
+    plate:SetTexture(ns.Media.WHITE)
+    plate:SetVertexColor(0.55, 0.08, 0.06, 0.92)
+    plate:Hide()
+    frame.alertPlate = plate
+end
+
 local mainIcon = CreateIcon()
 local offIcon = CreateIcon()
+AddAlert(mainIcon)
+AddAlert(offIcon)
 local mainStone = CreateStoneIcon()
 local offStone = CreateStoneIcon()
 local lastPoisonIcon = {} -- side -> last poison texture, so an empty hand stays that icon, grey
@@ -362,6 +379,82 @@ local function PaintPoison(frame, spent)
     end
 end
 
+local function PoisonFlash()
+    local primary = ns.db and ns.db.primary
+    if not primary or primary.poisonFlash == nil then
+        return true
+    end
+    return primary.poisonFlash and true or false
+end
+
+local function PaintMissingBorder(frame, alpha)
+    local shape = ns.Media.IconShape(ns.db.icons.shape)
+    if shape.mask and frame.fclPlate then
+        frame.fclPlate:SetVertexColor(POISON_RED[1], POISON_RED[2], POISON_RED[3], alpha)
+        frame.fclPlate:Show()
+    else
+        local size = ns.db.icons.ownBorder and ns.db.icons.borderSize or ns.db.style.borderSize or 0
+        Style.ApplyPanel(frame, nil, math.max(size, 2), { POISON_RED[1], POISON_RED[2], POISON_RED[3], alpha })
+    end
+end
+
+local function StopFlash(frame)
+    frame.alertFlashing = nil
+    frame:SetScript("OnUpdate", nil)
+end
+
+local function StartFlash(frame)
+    if frame.alertFlashing then
+        return
+    end
+    frame.alertFlashing = true
+    frame.alertTime = 0
+    frame:SetScript("OnUpdate", function(self, elapsed)
+        self.alertTime = (self.alertTime or 0) + elapsed
+        local wave = (self.alertTime % FLASH_PERIOD) / FLASH_PERIOD
+        local tri = wave < 0.5 and (wave * 2) or (2 - wave * 2)
+        PaintMissingBorder(self, 0.35 + 0.65 * tri)
+    end)
+end
+
+local function ShowAlert(frame, side)
+    local mark = frame.alertMark
+    Style.SetFont(mark, 16)
+    mark:SetTextColor(POISON_RED[1], POISON_RED[2], POISON_RED[3], 1)
+    mark:SetText("!")
+    mark:ClearAllPoints()
+    if side == "main" then
+        mark:SetPoint("TOPRIGHT", frame, "TOPRIGHT", 1, 1)
+    else
+        mark:SetPoint("TOPLEFT", frame, "TOPLEFT", -1, 1)
+    end
+    mark:Show()
+    local plate = frame.alertPlate
+    plate:ClearAllPoints()
+    plate:SetSize(40, 16)
+    plate:SetPoint("TOP", frame, "BOTTOM", 0, 0)
+    plate:Show()
+    local text = frame.timeText
+    text:ClearAllPoints()
+    text:SetPoint("CENTER", plate, "CENTER", 0, 0)
+    Style.SetFont(text, 13, true)
+    text:SetTextColor(1, 1, 1, 1)
+    text:SetText(ns.L["Apply poison"])
+    text:Show()
+end
+
+local function HideAlert(frame)
+    StopFlash(frame)
+    if frame.alertMark then
+        frame.alertMark:Hide()
+    end
+    if frame.alertPlate then
+        frame.alertPlate:Hide()
+    end
+    frame.timeText:ClearAllPoints()
+    frame.timeText:SetPoint("TOP", frame, "BOTTOM", 0, -1)
+end
+
 -- Always shown. A spent hand keeps the last poison's icon, grey, with "apply poison" under it.
 local function ApplyOne(frame, poison, side)
     local icon = PoisonIcon(poison)
@@ -380,12 +473,25 @@ local function ApplyOne(frame, poison, side)
     PaintPoison(frame, spent)
     if spent then
         frame.chargeText:Hide()
-        Style.SetFont(frame.timeText, 10, true)
-        frame.timeText:SetTextColor(STONE_AMBER[1], STONE_AMBER[2], STONE_AMBER[3], 1)
-        frame.timeText:SetText(ns.L["Apply poison"])
-        frame.timeText:Show()
+        ShowAlert(frame, side)
+        if PoisonFlash() then
+            if not frame.alertFlashing then
+                PaintMissingBorder(frame, 1)
+                StartFlash(frame)
+            end
+        else
+            StopFlash(frame)
+            PaintMissingBorder(frame, 1)
+        end
         frame:Show()
         return
+    end
+    if frame.alertFlashing or (frame.alertPlate and frame.alertPlate:IsShown()) then
+        HideAlert(frame)
+        Style.ApplyIconLook(frame)
+        frame.texture:SetTexture(icon)
+        Style.CropIcon(frame.texture)
+        PaintPoison(frame, false)
     end
     local charges = poison.charges
     if type(charges) == "number" then
@@ -485,6 +591,8 @@ end
 local function Update()
     local primary = ns.modules.ResourceBars and ns.modules.ResourceBars.primary
     if not primary or not ns.db or not ns.db.primary.enabled or not primary:IsShown() then
+        StopFlash(mainIcon)
+        StopFlash(offIcon)
         mainIcon:Hide()
         offIcon:Hide()
         mainStone:Hide()

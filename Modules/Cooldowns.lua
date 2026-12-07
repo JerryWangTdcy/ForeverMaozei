@@ -536,9 +536,10 @@ CD.SpellOnCooldown = SpellOnCooldown
 local function UpdateSpell(icon, entry, cfg)
     local spellID = entry.id
     local cooldown = icon.cooldown
-    -- While Blade Flurry's buff is up, the icon shows that duration (Hints.lua, same look as
-    -- Slice and Dice). The spell cooldown is still running; draw it only after the buff ends.
-    local buffUp = spellID == BLADE_FLURRY and (icon.bladeBuff or BladeFlurryUp() == true)
+    -- While a timed effect is up (Blade Flurry, and the bottom-row buffs and controls), the icon
+    -- shows that duration (Hints.lua, same look as Slice and Dice). The spell cooldown is still
+    -- running; draw it only after the effect ends.
+    local buffUp = icon.coverBuff or (spellID == BLADE_FLURRY and (icon.bladeBuff or BladeFlurryUp() == true))
     if buffUp then
         cooldown:Clear()
         ShowCooldownFace(cooldown, false)

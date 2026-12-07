@@ -130,7 +130,8 @@ ns.DEFAULTS = {
         textAlign = "CENTER",
         spark = true,
         smooth = true,
-        whetstone = true, -- sharpening-stone icons outside the poison icons
+        whetstone = true, -- sharpening-stone icons on the outer top corner of each poison
+        poisonFlash = true, -- missing poison: the red edge pulses; off keeps it lit
     },
     -- The thin row under the main bar. Its height is the same in every form; what it holds is
     -- decided by `mana` and `energy` below.

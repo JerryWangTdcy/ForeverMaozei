@@ -666,13 +666,33 @@ local debuffs = {
     -- until this duration ends (Cooldowns.lua reads icon.bladeBuff).
     bladeFlurry = { form = "cat", ranks = { 13877 }, icons = { 13877 }, unit = "player", filter = "HELPFUL",
         on = function() return true end, window = function() return H().rakeWindow end, coverCooldown = true },
+    -- Bottom-row abilities that leave a timed effect. While it is up the icon shows that time
+    -- (same look as Slice and Dice) and the spell cooldown stays hidden (Cooldowns.lua).
+    sprint = { form = "cat", ranks = { 2983, 8696, 11305 }, icons = { 2983 }, unit = "player", filter = "HELPFUL",
+        on = function() return true end, window = function() return H().rakeWindow end, coverCooldown = true },
+    cloak = { form = "cat", ranks = { 31224 }, icons = { 31224 }, unit = "player", filter = "HELPFUL",
+        on = function() return true end, window = function() return H().rakeWindow end, coverCooldown = true },
+    feint = { form = "cat", ranks = { 1966, 6768, 8637, 11303, 25302, 27448, 48658, 48659 }, icons = { 1966 }, unit = "player", filter = "HELPFUL",
+        on = function() return true end, window = function() return H().rakeWindow end, coverCooldown = true },
+    ghostly = { form = "cat", ranks = { 14278 }, icons = { 14278 }, unit = "player", filter = "HELPFUL",
+        on = function() return true end, window = function() return H().rakeWindow end, coverCooldown = true },
+    blind = { form = "cat", ranks = { 2094 }, icons = { 2094 }, filter = "HARMFUL|PLAYER",
+        on = function() return true end, window = function() return H().rakeWindow end, coverCooldown = true },
+    gouge = { form = "cat", ranks = { 1776, 1777, 8629, 11285, 11286, 38764, 38768 }, icons = { 1776 }, filter = "HARMFUL|PLAYER",
+        on = function() return true end, window = function() return H().rakeWindow end, coverCooldown = true },
+    cheapShot = { form = "cat", ranks = { 1833 }, icons = { 1833 }, filter = "HARMFUL|PLAYER",
+        on = function() return true end, window = function() return H().rakeWindow end, coverCooldown = true },
+    sap = { form = "cat", ranks = { 6770, 2070, 11297, 51724 }, icons = { 6770 }, filter = "HARMFUL|PLAYER",
+        on = function() return true end, window = function() return H().rakeWindow end, coverCooldown = true },
+    deadlyThrow = { form = "cat", ranks = { 26679 }, icons = { 26679 }, filter = "HARMFUL|PLAYER",
+        on = function() return true end, window = function() return H().rakeWindow end, coverCooldown = true },
     -- Pounce's bleed is another spell than Pounce, so the game's Cooldown Manager can't show its time
     -- (owner, 2026-11-20); on the Pounce icon. It can't be refreshed: Rake's warning time.
     pounce = { form = "cat", ranks = RANKS.PounceBleed, icons = RANKS.Pounce, filter = "HARMFUL|PLAYER",
         on = function() return H().showPounce end, window = function() return H().rakeWindow end },
     -- Expose Armor. The remaining time sits on its cooldown icon.
     expose = { form = "cat", ranks = RANKS.DemoralizingRoar, icons = RANKS.DemoralizingRoar, filter = "HARMFUL|PLAYER",
-        on = function() return H().showExpose end, window = function() return H().exposeWindow or 5 end },
+        on = function() return H().showExpose end, window = function() return H().exposeWindow or 5 end, coverCooldown = true },
     -- Hemorrhage. The timer sits on its cooldown icon.
     faerieFire = { anyForm = true, shared = true, ranks = RANKS.FaerieFire, icons = RANKS.FaerieFire, filter = "HARMFUL|PLAYER",
         on = function() return H().faerieFireIn.cat end, window = function() return H().rakeWindow end },
@@ -793,7 +813,10 @@ local function InitButton(button, key, size, window, color, path, present, stack
             if not icon then
                 return
             end
-            icon.bladeBuff = true
+            icon.coverBuff = true
+            if key == "bladeFlurry" then
+                icon.bladeBuff = true
+            end
             if icon.cooldown then
                 icon.cooldown:Clear()
                 icon.cooldown:SetDrawSwipe(false)
@@ -810,7 +833,10 @@ local function InitButton(button, key, size, window, color, path, present, stack
             if not icon then
                 return
             end
-            icon.bladeBuff = nil
+            icon.coverBuff = nil
+            if key == "bladeFlurry" then
+                icon.bladeBuff = nil
+            end
             local cd = ns.modules.Cooldowns
             if cd and cd.UpdateAll then
                 cd.UpdateAll()

@@ -33,8 +33,8 @@
 --
 -- Fingerprint: MiaoLitter-Elspeth-Kuron-GPL2
 -- ================================================================================================
--- Buff row above the top skill icons. Venom, and weapon-enchant procs that leave a timed buff
--- (Crusader). Icons are half a skill icon, with a yellow countdown in the middle and no "s".
+-- Buff row above the top skill icons. Venom, and weapon procs that leave a timed buff
+-- (Crusader, Felstriker). Each icon is the spell icon the game uses for that proc.
 -- The row is not part of the HUD stack, so a buff appearing never pushes the skill icons.
 -- The whole cluster drags as one piece while the HUD is unlocked.
 local ADDON, ns = ...
@@ -54,9 +54,13 @@ local MAIN_HAND, OFF_HAND = 16, 17
 -- One aura group each, so a hidden buff leaves no gap and the hand mark does not depend on a
 -- secret spell id. Instant procs (Fiery, Lifestealing, Icy Chill) are not here: they have no
 -- player buff to time.
+local FELSTRIKER = 16551 -- 恶魔之击, 3 second proc
+local FELSTRIKER_ICON = "Interface\\Icons\\INV_Weapon_Shortblade_25"
+
 local GROUPS = {
     { key = "venom", spell = 1310703 },
     { key = "crusader", spell = 20007, enchant = CRUSADER_ENCHANT },
+    { key = "felstriker", spell = FELSTRIKER },
 }
 
 local HAS_CONTAINER = C_XMLUtil and C_XMLUtil.GetTemplateInfo
@@ -191,12 +195,40 @@ local function AttachCountdown(button)
     button.maoCooldown = cooldown
 end
 
-local function InitAuraButton(button, key)
+-- The picture is the game's own icon for that proc, not a stand-in.
+local function UseSpellIcon(button, spellID)
+    local icon = S.Icon(spellID)
+    if not icon and spellID == FELSTRIKER then
+        icon = FELSTRIKER_ICON
+    end
+    if not icon then
+        return
+    end
+    local function paint(texture)
+        if texture and texture.SetTexture then
+            texture:SetTexture(icon)
+            Style.CropIcon(texture)
+            return true
+        end
+    end
+    if paint(button.Icon) or paint(button.icon) then
+        return
+    end
+    for _, region in ipairs({ button:GetRegions() }) do
+        if region.GetObjectType and region:GetObjectType() == "Texture" and paint(region) then
+            return
+        end
+    end
+end
+
+local function InitAuraButton(button, key, spellID)
     local size = IconSize()
     button:SetSize(size, size)
     button:EnableMouse(false)
     button.maoTracked = true
     button.maoKey = key
+    button.maoSpell = spellID
+    UseSpellIcon(button, spellID)
     for _, region in ipairs({ button:GetRegions() }) do
         if region.GetObjectType and region:GetObjectType() == "FontString" then
             region:SetAlpha(0)
@@ -235,7 +267,8 @@ local function InitAuraButton(button, key)
     button.handText:Hide()
     if not button.maoHooked then
         button.maoHooked = true
-        button:HookScript("OnShow", function()
+        button:HookScript("OnShow", function(self)
+            UseSpellIcon(self, self.maoSpell)
             Buffs.QueueBox()
         end)
         button:HookScript("OnHide", function()
@@ -274,7 +307,7 @@ local function EnsureContainer()
         for _, spec in ipairs(GROUPS) do
             frame:AddAuraGroup(spec.key, "HELPFUL", {
                 initializeFrame = function(button)
-                    InitAuraButton(button, spec.key)
+                    InitAuraButton(button, spec.key, spec.spell)
                 end,
                 sortMethod = AuraContainerSortMethod and AuraContainerSortMethod.Default,
                 sortDirection = AuraContainerSortDirection and AuraContainerSortDirection.Normal,
@@ -419,6 +452,9 @@ local function LayoutFallback()
         frame:SetSize(size, size)
         Style.ApplyIconLook(frame)
         local icon = S.Icon(frame.spec.spell)
+        if not icon and frame.spec.spell == FELSTRIKER then
+            icon = FELSTRIKER_ICON
+        end
         if icon then
             frame.texture:SetTexture(icon)
             Style.CropIcon(frame.texture)
@@ -461,6 +497,7 @@ local SAMPLES = {
     { spell = 1310703, text = "4", texture = "Interface\\Icons\\INV_Sword_31" },
     { spell = 20007, text = "12", mark = "MH", texture = "Interface\\Icons\\Spell_Holy_BlessingOfStrength" },
     { spell = 20007, text = "8", mark = "OH", texture = "Interface\\Icons\\Spell_Holy_BlessingOfStrength" },
+    { spell = 16551, text = "3", texture = "Interface\\Icons\\INV_Weapon_Shortblade_25" },
 }
 
 local function EnsureSamples()
