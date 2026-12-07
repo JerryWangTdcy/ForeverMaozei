@@ -51,4 +51,8 @@ ns.RegisterLocale("zhTW", {
     ["Cooldowns"] = "冷卻",
     ["Profiles"] = "設定檔",
     ["About"] = "關於",
+    ["SHARPENING STONES"] = "磨刀石",
+    ["Watch sharpening stones"] = "監控磨刀石",
+    ["Main hand sits left of the energy bar, off hand right, just outside the poison. The icon is the stone on that weapon, and the time left sits above it. With no stone the icon dims and reads as missing."] = "主手在能量條左側，副手在右側，貼在毒藥外側。圖示用這隻手上的磨刀石，上面是剩餘時間。沒有磨刀石時圖示變暗，並顯示未磨。",
+    ["No stone"] = "未磨",
 })

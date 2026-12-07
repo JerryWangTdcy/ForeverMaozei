@@ -35,6 +35,10 @@
 -- ================================================================================================
 -- Weapon poisons beside the energy bar: main hand on the left, off hand on the right.
 -- Charges sit on the icon; the time left sits under it. Only poison enchants are shown.
+-- Sharpening stones, when primary.whetstone is on, sit just outside each poison. A stone
+-- shows that stone's icon and the time left above it. A hand with no stone shows a dim
+-- icon and "no stone" instead. Stones and poisons share one temporary enchant on 1.60,
+-- so a hand shows whichever of the two is actually applied.
 local ADDON, ns = ...
 if not ns.isRogue then
     return
@@ -44,7 +48,23 @@ local Poisons = ns.NewModule("Poisons")
 local Style = ns.Style
 
 local SIZE = 32
+local STONE_SIZE = 16
 local GAP = 4
+local MISSING_STONE = 135249 -- Rough Sharpening Stone, the empty-hand marker
+local STONE_AMBER = { 1, 0.78, 0.25, 1 }
+
+-- SpellItemEnchantment IDs for sharpening stones on Forever (Zephras, build 1.60).
+-- The icon is the item that applied it, not a shared "sharpened" graphic.
+local STONE_ICON = {
+    [40] = 135249, -- Rough Sharpening Stone, +2
+    [13] = 135250, -- Coarse Sharpening Stone, +3
+    [14] = 135251, -- Heavy Sharpening Stone, +4
+    [483] = 135252, -- Solid Sharpening Stone, +6
+    [1643] = 135253, -- Dense Sharpening Stone, +8
+    [2506] = 135228, -- Elemental Sharpening Stone, +2% crit
+    [2684] = 135250, -- Consecrated Sharpening Stone, +100 AP vs undead
+    [7098] = 134417, -- Blackfathom Sharpening Stone, +2% hit
+}
 
 -- Enchant file IDs shared by every rank of that poison (SpellItemEnchantment, build 1.60).
 local POISON_ICONS = {
@@ -95,8 +115,17 @@ local function CreateIcon()
     return frame
 end
 
+local function CreateStoneIcon()
+    local frame = CreateIcon()
+    frame.timeText:ClearAllPoints()
+    frame.timeText:SetPoint("BOTTOM", frame, "TOP", 0, 1)
+    return frame
+end
+
 local mainIcon = CreateIcon()
 local offIcon = CreateIcon()
+local mainStone = CreateStoneIcon()
+local offStone = CreateStoneIcon()
 
 local function Plain(value)
     if value == nil or ns.IsSecret(value) then
@@ -145,9 +174,12 @@ local function TimeLabel(seconds)
     return string.format("%ds", seconds)
 end
 
-local function FromList(list)
+-- Every temporary enchant on one hand. Poison and a sharpening stone share this slot on
+-- 1.60, but a list that carries both is honoured so each icon can show its own.
+local function TemporaryList(list)
+    local found = {}
     if type(list) ~= "table" or ns.IsSecret(list) then
-        return nil
+        return found
     end
     if list.hasEnchant ~= nil or list.enchantID ~= nil then
         list = { list }
@@ -159,8 +191,8 @@ local function FromList(list)
             local enchantID = Plain(info.enchantID)
             local iconID = Plain(info.enchantIconID)
             local temporary = enchantType == nil or enchantType == TEMPORARY
-            if has and temporary and IsPoison(enchantID, iconID) then
-                return {
+            if has and temporary and (enchantID or iconID) then
+                found[#found + 1] = {
                     enchantID = enchantID,
                     iconID = iconID,
                     charges = Plain(info.charges),
@@ -169,23 +201,25 @@ local function FromList(list)
             end
         end
     end
-    return nil
+    return found
 end
 
-local function ReadSlot(slot, legacyHand)
+local function ReadHand(slot, legacyHand)
     if C_Item and C_Item.GetWeaponEnchantInfo then
         local ok, list = pcall(C_Item.GetWeaponEnchantInfo, slot)
-        local poison = ok and FromList(list)
-        if poison then
-            return poison
+        if ok then
+            local found = TemporaryList(list)
+            if #found > 0 then
+                return found
+            end
         end
     end
     if not GetWeaponEnchantInfo then
-        return nil
+        return {}
     end
     local ok, hasMain, mainMs, mainCharges, mainID, hasOff, offMs, offCharges, offID = pcall(GetWeaponEnchantInfo)
     if not ok then
-        return nil
+        return {}
     end
     local has, ms, charges, enchantID
     if legacyHand == "main" then
@@ -194,15 +228,39 @@ local function ReadSlot(slot, legacyHand)
         has, ms, charges, enchantID = hasOff, offMs, offCharges, offID
     end
     has, ms, charges, enchantID = Plain(has), Plain(ms), Plain(charges), Plain(enchantID)
-    if not has or not IsPoison(enchantID, ICON_BY_ENCHANT[enchantID]) then
-        return nil
+    if not has then
+        return {}
     end
     return {
-        enchantID = enchantID,
-        iconID = ICON_BY_ENCHANT[enchantID],
-        charges = charges,
-        seconds = SecondsLeft(ms),
+        {
+            enchantID = enchantID,
+            iconID = ICON_BY_ENCHANT[enchantID] or STONE_ICON[enchantID],
+            charges = charges,
+            seconds = SecondsLeft(ms),
+        },
     }
+end
+
+local function PickPoison(list)
+    for _, info in ipairs(list) do
+        if IsPoison(info.enchantID, info.iconID) then
+            if not (type(info.iconID) == "number" and info.iconID > 0) then
+                info.iconID = ICON_BY_ENCHANT[info.enchantID]
+            end
+            return info
+        end
+    end
+end
+
+local function PickStone(list)
+    for _, info in ipairs(list) do
+        local icon = STONE_ICON[info.enchantID]
+        if icon then
+            info.iconID = icon
+            info.charges = nil
+            return info
+        end
+    end
 end
 
 local function ApplyOne(frame, poison)
@@ -245,20 +303,110 @@ local function ApplyOne(frame, poison)
     frame:Show()
 end
 
+local function StonesEnabled()
+    return ns.db and ns.db.primary and ns.db.primary.whetstone
+end
+
+local function PaintStone(frame, missing)
+    if frame.texture.SetDesaturated then
+        pcall(frame.texture.SetDesaturated, frame.texture, missing and true or false)
+    end
+    if missing then
+        frame.texture:SetVertexColor(0.45, 0.45, 0.45, 1)
+        local shape = ns.Media.IconShape(ns.db.icons.shape)
+        if shape.mask and frame.fclPlate then
+            frame.fclPlate:SetVertexColor(STONE_AMBER[1], STONE_AMBER[2], STONE_AMBER[3], 1)
+            frame.fclPlate:Show()
+        else
+            local size = ns.db.icons.ownBorder and ns.db.icons.borderSize or ns.db.style.borderSize or 0
+            Style.ApplyPanel(frame, nil, math.max(size, 1), STONE_AMBER)
+        end
+    else
+        frame.texture:SetVertexColor(1, 1, 1, 1)
+    end
+end
+
+-- `stone` nil is the missing state: dim icon, amber edge, "no stone" above it.
+local function ApplyStone(frame, stone)
+    frame.chargeText:Hide()
+    local icon = stone and stone.iconID or MISSING_STONE
+    frame.texture:SetTexture(icon)
+    Style.CropIcon(frame.texture)
+    Style.ApplyIconLook(frame)
+    PaintStone(frame, not stone)
+    if stone then
+        Style.SetFont(frame.timeText, 9)
+        frame.timeText:SetTextColor(1, 1, 1, 1)
+        if stone.seconds then
+            frame.timeText:SetText(TimeLabel(stone.seconds))
+            frame.timeText:Show()
+        else
+            frame.timeText:Hide()
+        end
+    else
+        Style.SetFont(frame.timeText, 9, true)
+        frame.timeText:SetTextColor(STONE_AMBER[1], STONE_AMBER[2], STONE_AMBER[3], 1)
+        frame.timeText:SetText(ns.L["No stone"])
+        frame.timeText:Show()
+    end
+    frame:Show()
+end
+
+local function PlaceStone(stone, poison, side)
+    local primary = ns.modules.ResourceBars.primary
+    stone:ClearAllPoints()
+    if side == "main" then
+        if poison:IsShown() then
+            stone:SetPoint("RIGHT", poison, "LEFT", -GAP, 0)
+        else
+            stone:SetPoint("RIGHT", primary, "LEFT", -GAP, 0)
+        end
+    elseif poison:IsShown() then
+        stone:SetPoint("LEFT", poison, "RIGHT", GAP, 0)
+    else
+        stone:SetPoint("LEFT", primary, "RIGHT", GAP, 0)
+    end
+end
+
 local function Update()
     local primary = ns.modules.ResourceBars and ns.modules.ResourceBars.primary
     if not primary or not ns.db or not ns.db.primary.enabled or not primary:IsShown() then
         mainIcon:Hide()
         offIcon:Hide()
+        mainStone:Hide()
+        offStone:Hide()
         return
     end
+    local watch = StonesEnabled()
     if ns.Forms.IsPreview() then
         ApplyOne(mainIcon, { iconID = 132273, charges = 40, seconds = 25 * 60 })
         ApplyOne(offIcon, { iconID = 132290, charges = 4, seconds = 8 * 60 + 20 })
-        return
+        if watch then
+            ApplyStone(mainStone, { iconID = 135253, seconds = 28 * 60 })
+            ApplyStone(offStone, nil)
+        else
+            mainStone:Hide()
+            offStone:Hide()
+        end
+    else
+        local mainHand = ReadHand(MAIN_SLOT, "main")
+        local offHand = ReadHand(OFF_SLOT, "off")
+        ApplyOne(mainIcon, PickPoison(mainHand))
+        ApplyOne(offIcon, PickPoison(offHand))
+        if watch then
+            ApplyStone(mainStone, PickStone(mainHand))
+            ApplyStone(offStone, PickStone(offHand))
+        else
+            mainStone:Hide()
+            offStone:Hide()
+        end
     end
-    ApplyOne(mainIcon, ReadSlot(MAIN_SLOT, "main"))
-    ApplyOne(offIcon, ReadSlot(OFF_SLOT, "off"))
+    if mainStone:IsShown() then
+        PlaceStone(mainStone, mainIcon, "main")
+    end
+    if offStone:IsShown() then
+        PlaceStone(offStone, offIcon, "off")
+    end
 end
 
 function Poisons:Refresh()
@@ -267,6 +415,11 @@ function Poisons:Refresh()
     for _, frame in ipairs({ mainIcon, offIcon }) do
         frame:SetSize(SIZE, SIZE)
         frame:SetFrameLevel(level)
+        Style.ApplyIconLook(frame)
+    end
+    for _, frame in ipairs({ mainStone, offStone }) do
+        frame:SetSize(STONE_SIZE, STONE_SIZE)
+        frame:SetFrameLevel(level + 1)
         Style.ApplyIconLook(frame)
     end
     mainIcon:ClearAllPoints()

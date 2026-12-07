@@ -207,6 +207,10 @@ UI.RegisterPage("bars", function() return ns.L["Resource Bars"] end, function(pa
     page:Toggle(L["Spark at the fill's edge"], "primary.spark")
     page:Toggle(L["Smooth fill"], "primary.smooth")
 
+    page:Header(L["SHARPENING STONES"])
+    page:Toggle(L["Watch sharpening stones"], "primary.whetstone",
+        L["Main hand sits left of the energy bar, off hand right, just outside the poison. The icon is the stone on that weapon, and the time left sits above it. With no stone the icon dims and reads as missing."])
+
     page:Header(L["SWING TIMER"])
     page:Note(L["Two lines: main hand on top, off hand below. Each fills until that weapon swings."])
     page:Toggle(L["Show the swing timer"], "swing.enabled")

@@ -662,6 +662,10 @@ local debuffs = {
         on = function() return H().showRip end, window = function() return Numbers().ripWindow end },
     rake = { form = "cat", ranks = RANKS.Rake, icons = RANKS.Rake, unit = "player", filter = "HELPFUL",
         on = function() return H().showRake end, window = function() return H().rakeWindow end },
+    -- Blade Flurry's buff, drawn like Slice and Dice. The spell cooldown underneath stays hidden
+    -- until this duration ends (Cooldowns.lua reads icon.bladeBuff).
+    bladeFlurry = { form = "cat", ranks = { 13877 }, icons = { 13877 }, unit = "player", filter = "HELPFUL",
+        on = function() return true end, window = function() return H().rakeWindow end, coverCooldown = true },
     -- Pounce's bleed is another spell than Pounce, so the game's Cooldown Manager can't show its time
     -- (owner, 2026-11-20); on the Pounce icon. It can't be refreshed: Rake's warning time.
     pounce = { form = "cat", ranks = RANKS.PounceBleed, icons = RANKS.Pounce, filter = "HARMFUL|PLAYER",
@@ -782,6 +786,36 @@ local function InitButton(button, key, size, window, color, path, present, stack
     end
     if stacks then
         AddStacks(button, size)
+    end
+    if debuffs[key].coverCooldown then
+        button:HookScript("OnShow", function()
+            local icon = debuffs[key].icon
+            if not icon then
+                return
+            end
+            icon.bladeBuff = true
+            if icon.cooldown then
+                icon.cooldown:Clear()
+                icon.cooldown:SetDrawSwipe(false)
+                if icon.cooldown.SetHideCountdownNumbers then
+                    icon.cooldown:SetHideCountdownNumbers(true)
+                end
+            end
+            if icon.texture then
+                icon.texture:SetDesaturated(false)
+            end
+        end)
+        button:HookScript("OnHide", function()
+            local icon = debuffs[key].icon
+            if not icon then
+                return
+            end
+            icon.bladeBuff = nil
+            local cd = ns.modules.Cooldowns
+            if cd and cd.UpdateAll then
+                cd.UpdateAll()
+            end
+        end)
     end
 
     -- The "about to expire" border: a FontString whose text is a texture, coloured by time left.

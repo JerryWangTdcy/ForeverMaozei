@@ -480,6 +480,31 @@ local function ArmRange(wanted)
     end
 end
 
+local BLADE_FLURRY = 13877
+
+-- True when Blade Flurry's buff is up, false when it is not, nil when combat sealed the answer.
+-- A nil result is not treated as "up": the aura button's OnShow still sets icon.bladeBuff.
+local function BladeFlurryUp()
+    if not (C_UnitAuras and C_UnitAuras.GetPlayerAuraBySpellID) then
+        return nil
+    end
+    local ok, aura = pcall(C_UnitAuras.GetPlayerAuraBySpellID, BLADE_FLURRY)
+    if not ok or ns.IsSecret(aura) then
+        return nil
+    end
+    if aura == nil then
+        return false
+    end
+    return type(aura) == "table"
+end
+
+local function ShowCooldownFace(cooldown, show)
+    cooldown:SetDrawSwipe(show and true or false)
+    if cooldown.SetHideCountdownNumbers then
+        cooldown:SetHideCountdownNumbers(not show)
+    end
+end
+
 -- Is the spell on a real cooldown (not just the global cooldown)? Plain boolean, or nil.
 local function SpellOnCooldown(spellID)
     if not (C_Spell and C_Spell.GetSpellCooldown) then
@@ -510,12 +535,23 @@ CD.SpellOnCooldown = SpellOnCooldown
 
 local function UpdateSpell(icon, entry, cfg)
     local spellID = entry.id
+    local cooldown = icon.cooldown
+    -- While Blade Flurry's buff is up, the icon shows that duration (Hints.lua, same look as
+    -- Slice and Dice). The spell cooldown is still running; draw it only after the buff ends.
+    local buffUp = spellID == BLADE_FLURRY and (icon.bladeBuff or BladeFlurryUp() == true)
+    if buffUp then
+        cooldown:Clear()
+        ShowCooldownFace(cooldown, false)
+        icon.onCooldown = false
+        icon.texture:SetVertexColor(1, 1, 1)
+        return false
+    end
+    ShowCooldownFace(cooldown, true)
     local onCooldown = SpellOnCooldown(spellID)
     if onCooldown == nil then
         onCooldown = icon.onCooldown or false
     end
     icon.onCooldown = onCooldown
-    local cooldown = icon.cooldown
     if onCooldown then
         local shown = false
         if C_Spell.GetSpellCooldownDuration and cooldown.SetCooldownFromDurationObject then

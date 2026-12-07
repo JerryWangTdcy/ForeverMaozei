@@ -194,6 +194,10 @@ ns.RegisterLocale("zhCN", {
     ["Right"] = "右",
     ["Spark at the fill's edge"] = "填充边缘的亮点",
     ["Smooth fill"] = "平滑填充",
+    ["SHARPENING STONES"] = "磨刀石",
+    ["Watch sharpening stones"] = "监控磨刀石",
+    ["Main hand sits left of the energy bar, off hand right, just outside the poison. The icon is the stone on that weapon, and the time left sits above it. With no stone the icon dims and reads as missing."] = "主手在能量条左侧，副手在右侧，贴在毒药外侧。图标用这只手上的磨刀石，上面是剩余时间。没有磨刀石时图标变暗，并显示未磨。",
+    ["No stone"] = "未磨",
     ["Behind the main bar"] = "叠在主资源条下面",
 
     -- Combo points
