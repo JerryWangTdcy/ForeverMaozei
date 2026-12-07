@@ -34,11 +34,14 @@
 -- Fingerprint: MiaoLitter-Elspeth-Kuron-GPL2
 -- ================================================================================================
 -- Weapon poisons beside the energy bar: main hand on the left, off hand on the right.
--- Charges sit on the icon; the time left sits under it. Only poison enchants are shown.
--- Sharpening stones, when primary.whetstone is on, sit just outside each poison. A stone
--- shows that stone's icon and the time left above it. A hand with no stone shows a dim
--- icon and "no stone" instead. Stones and poisons share one temporary enchant on 1.60,
--- so a hand shows whichever of the two is actually applied.
+-- The icons stay up. Charges sit on the icon; the time left sits under it. With no charges
+-- left, or no time left, or no poison at all, the icon turns grey and the line under it
+-- reads "apply poison".
+-- Sharpening stones, when primary.whetstone is on, sit on the outer top corner of each
+-- poison: top-left of the main-hand icon, top-right of the off-hand icon. The icon
+-- is that stone's item (asked of the client), and the time left sits above it. A hand with
+-- no stone shows a dim icon and "no stone" instead. Stones and poisons share one temporary
+-- enchant on 1.60, so a hand shows whichever of the two is actually applied.
 local ADDON, ns = ...
 if not ns.isRogue then
     return
@@ -51,19 +54,40 @@ local SIZE = 32
 local STONE_SIZE = 16
 local GAP = 4
 local MISSING_STONE = 135249 -- Rough Sharpening Stone, the empty-hand marker
+local FALLBACK_POISON = 132273 -- Instant Poison, until that hand has had a real one
 local STONE_AMBER = { 1, 0.78, 0.25, 1 }
+local POISON_GREY = { 0.45, 0.45, 0.45, 1 }
 
--- SpellItemEnchantment IDs for sharpening stones on Forever (Zephras, build 1.60).
--- The icon is the item that applied it, not a shared "sharpened" graphic.
-local STONE_ICON = {
-    [40] = 135249, -- Rough Sharpening Stone, +2
-    [13] = 135250, -- Coarse Sharpening Stone, +3
-    [14] = 135251, -- Heavy Sharpening Stone, +4
-    [483] = 135252, -- Solid Sharpening Stone, +6
-    [1643] = 135253, -- Dense Sharpening Stone, +8
-    [2506] = 135228, -- Elemental Sharpening Stone, +2% crit
-    [2684] = 135250, -- Consecrated Sharpening Stone, +100 AP vs undead
-    [7098] = 134417, -- Blackfathom Sharpening Stone, +2% hit
+-- SpellItemEnchantment ID (and, where the record points at one, its effect spell) to the
+-- item that was used. The icon is read from that item, so each stone keeps its own picture.
+-- Weightstones share the slot with sharpening stones.
+local STONE_ITEM = {
+    [40] = 2862, [2828] = 2862, -- Rough Sharpening Stone, +2
+    [13] = 2863, [2829] = 2863, -- Coarse Sharpening Stone, +3
+    [14] = 2871, [2830] = 2871, -- Heavy Sharpening Stone, +4
+    [483] = 7964, [9900] = 7964, -- Solid Sharpening Stone, +6
+    [1643] = 12404, [16138] = 12404, -- Dense Sharpening Stone, +8
+    [2506] = 18262, [22755] = 18262, [22756] = 18262, -- Elemental Sharpening Stone, +2% crit
+    [2684] = 23122, [28891] = 23122, [28893] = 23122, -- Consecrated Sharpening Stone
+    [7098] = 211845, [430391] = 211845, [430392] = 211845, -- Blackfathom Sharpening Stone
+    [19] = 3239, [3112] = 3239, -- Rough Weightstone, +2
+    [20] = 3240, [3113] = 3240, -- Coarse Weightstone, +3
+    [21] = 3241, [3114] = 3241, -- Heavy Weightstone, +4
+    [484] = 7965, [9903] = 7965, -- Solid Weightstone, +6
+    [1703] = 12643, [16622] = 12643, -- Dense Weightstone, +8
+}
+
+-- Shown only until the client has the item's own icon. Consecrated is 135249 on Forever
+-- (the coarse stone's 135250 is a different item).
+local STONE_FILE = {
+    [2862] = 135249,
+    [2863] = 135250,
+    [2871] = 135251,
+    [7964] = 135252,
+    [12404] = 135253,
+    [18262] = 135228,
+    [23122] = 135249,
+    [211845] = 134417,
 }
 
 -- Enchant file IDs shared by every rank of that poison (SpellItemEnchantment, build 1.60).
@@ -126,6 +150,8 @@ local mainIcon = CreateIcon()
 local offIcon = CreateIcon()
 local mainStone = CreateStoneIcon()
 local offStone = CreateStoneIcon()
+local lastPoisonIcon = {} -- side -> last poison texture, so an empty hand stays that icon, grey
+local stoneIconCache = {}
 
 local function Plain(value)
     if value == nil or ns.IsSecret(value) then
@@ -234,7 +260,7 @@ local function ReadHand(slot, legacyHand)
     return {
         {
             enchantID = enchantID,
-            iconID = ICON_BY_ENCHANT[enchantID] or STONE_ICON[enchantID],
+            iconID = ICON_BY_ENCHANT[enchantID],
             charges = charges,
             seconds = SecondsLeft(ms),
         },
@@ -252,32 +278,115 @@ local function PickPoison(list)
     end
 end
 
+-- The item's icon from the client. Nil until that item has been seen; the caller asks for it.
+local function ItemIcon(itemID)
+    if not itemID then
+        return nil
+    end
+    local cached = stoneIconCache[itemID]
+    if type(cached) == "number" and cached > 0 then
+        return cached
+    end
+    local icon
+    if C_Item and C_Item.GetItemIconByID then
+        local ok, result = pcall(C_Item.GetItemIconByID, itemID)
+        if ok then
+            icon = result
+        end
+    end
+    if (icon == nil or ns.IsSecret(icon)) and GetItemIcon then
+        icon = GetItemIcon(itemID)
+    end
+    if type(icon) == "number" and icon > 0 and not ns.IsSecret(icon) then
+        stoneIconCache[itemID] = icon
+        return icon
+    end
+    if C_Item and C_Item.RequestLoadItemDataByID then
+        pcall(C_Item.RequestLoadItemDataByID, itemID)
+    end
+    return nil
+end
+
 local function PickStone(list)
     for _, info in ipairs(list) do
-        local icon = STONE_ICON[info.enchantID]
-        if icon then
-            info.iconID = icon
-            info.charges = nil
-            return info
+        if not IsPoison(info.enchantID, info.iconID) then
+            local itemID = info.enchantID and STONE_ITEM[info.enchantID]
+            if itemID then
+                local clientIcon = type(info.iconID) == "number" and info.iconID > 0 and info.iconID or nil
+                info.itemID = itemID
+                -- The item icon first. The saved file is only a stand-in until the client answers,
+                -- and the enchant's own icon last, because that one is often a shared spell picture.
+                info.iconID = ItemIcon(itemID) or STONE_FILE[itemID] or clientIcon
+                info.charges = nil
+                return info
+            end
         end
     end
 end
 
-local function ApplyOne(frame, poison)
+local function PoisonIcon(poison)
     if not poison then
-        frame:Hide()
-        return
+        return nil
     end
     local icon = poison.iconID
     if not (type(icon) == "number" and icon > 0) then
         icon = ICON_BY_ENCHANT[poison.enchantID]
     end
+    if type(icon) == "number" and icon > 0 then
+        return icon
+    end
+end
+
+-- Charges gone, time gone, or no poison on the weapon.
+local function PoisonSpent(poison)
+    if not poison then
+        return true
+    end
+    if type(poison.charges) == "number" and poison.charges <= 0 then
+        return true
+    end
+    if type(poison.seconds) == "number" and poison.seconds <= 0 then
+        return true
+    end
+    return false
+end
+
+local function PaintPoison(frame, spent)
+    if frame.texture.SetDesaturated then
+        pcall(frame.texture.SetDesaturated, frame.texture, spent and true or false)
+    end
+    if spent then
+        frame.texture:SetVertexColor(POISON_GREY[1], POISON_GREY[2], POISON_GREY[3], 1)
+    else
+        frame.texture:SetVertexColor(1, 1, 1, 1)
+    end
+end
+
+-- Always shown. A spent hand keeps the last poison's icon, grey, with "apply poison" under it.
+local function ApplyOne(frame, poison, side)
+    local icon = PoisonIcon(poison)
+    if icon and not ns.Forms.IsPreview() then
+        lastPoisonIcon[side] = icon
+    end
+    local spent = PoisonSpent(poison)
+    if spent then
+        icon = lastPoisonIcon[side] or FALLBACK_POISON
+    end
     if not icon then
-        frame:Hide()
-        return
+        icon = FALLBACK_POISON
     end
     frame.texture:SetTexture(icon)
     Style.CropIcon(frame.texture)
+    PaintPoison(frame, spent)
+    if spent then
+        frame.chargeText:Hide()
+        Style.SetFont(frame.timeText, 10, true)
+        frame.timeText:SetTextColor(STONE_AMBER[1], STONE_AMBER[2], STONE_AMBER[3], 1)
+        frame.timeText:SetText(ns.L["Apply poison"])
+        frame.timeText:Show()
+        frame:Show()
+        return
+    end
     local charges = poison.charges
     if type(charges) == "number" then
         Style.SetFont(frame.chargeText, 12)
@@ -292,10 +401,9 @@ local function ApplyOne(frame, poison)
         frame.chargeText:Hide()
     end
     if poison.seconds then
-        local label = TimeLabel(poison.seconds)
         Style.SetFont(frame.timeText, 10)
         frame.timeText:SetTextColor(1, 0.85, 0.2, 1)
-        frame.timeText:SetText(label)
+        frame.timeText:SetText(TimeLabel(poison.seconds))
         frame.timeText:Show()
     else
         frame.timeText:Hide()
@@ -327,9 +435,13 @@ local function PaintStone(frame, missing)
 end
 
 -- `stone` nil is the missing state: dim icon, amber edge, "no stone" above it.
+-- A real stone uses that item's icon, read again here in case it arrived after the pick.
 local function ApplyStone(frame, stone)
     frame.chargeText:Hide()
-    local icon = stone and stone.iconID or MISSING_STONE
+    local icon = MISSING_STONE
+    if stone then
+        icon = (stone.itemID and ItemIcon(stone.itemID)) or stone.iconID or (stone.itemID and STONE_FILE[stone.itemID]) or MISSING_STONE
+    end
     frame.texture:SetTexture(icon)
     Style.CropIcon(frame.texture)
     Style.ApplyIconLook(frame)
@@ -357,14 +469,14 @@ local function PlaceStone(stone, poison, side)
     stone:ClearAllPoints()
     if side == "main" then
         if poison:IsShown() then
-            stone:SetPoint("RIGHT", poison, "LEFT", -GAP, 0)
+            stone:SetPoint("CENTER", poison, "TOPLEFT", 0, 0)
         else
-            stone:SetPoint("RIGHT", primary, "LEFT", -GAP, 0)
+            stone:SetPoint("CENTER", primary, "TOPLEFT", -GAP, 0)
         end
     elseif poison:IsShown() then
-        stone:SetPoint("LEFT", poison, "RIGHT", GAP, 0)
+        stone:SetPoint("CENTER", poison, "TOPRIGHT", 0, 0)
     else
-        stone:SetPoint("LEFT", primary, "RIGHT", GAP, 0)
+        stone:SetPoint("CENTER", primary, "TOPRIGHT", GAP, 0)
     end
 end
 
@@ -379,10 +491,10 @@ local function Update()
     end
     local watch = StonesEnabled()
     if ns.Forms.IsPreview() then
-        ApplyOne(mainIcon, { iconID = 132273, charges = 40, seconds = 25 * 60 })
-        ApplyOne(offIcon, { iconID = 132290, charges = 4, seconds = 8 * 60 + 20 })
+        ApplyOne(mainIcon, { iconID = 132273, charges = 40, seconds = 25 * 60 }, "main")
+        ApplyOne(offIcon, { iconID = 132290, charges = 4, seconds = 8 * 60 + 20 }, "off")
         if watch then
-            ApplyStone(mainStone, { iconID = 135253, seconds = 28 * 60 })
+            ApplyStone(mainStone, { itemID = 12404, iconID = 135253, seconds = 28 * 60 })
             ApplyStone(offStone, nil)
         else
             mainStone:Hide()
@@ -391,8 +503,8 @@ local function Update()
     else
         local mainHand = ReadHand(MAIN_SLOT, "main")
         local offHand = ReadHand(OFF_SLOT, "off")
-        ApplyOne(mainIcon, PickPoison(mainHand))
-        ApplyOne(offIcon, PickPoison(offHand))
+        ApplyOne(mainIcon, PickPoison(mainHand), "main")
+        ApplyOne(offIcon, PickPoison(offHand), "off")
         if watch then
             ApplyStone(mainStone, PickStone(mainHand))
             ApplyStone(offStone, PickStone(offHand))
@@ -419,7 +531,7 @@ function Poisons:Refresh()
     end
     for _, frame in ipairs({ mainStone, offStone }) do
         frame:SetSize(STONE_SIZE, STONE_SIZE)
-        frame:SetFrameLevel(level + 1)
+        frame:SetFrameLevel(level + 12)
         Style.ApplyIconLook(frame)
     end
     mainIcon:ClearAllPoints()
@@ -444,7 +556,14 @@ end)
 
 function Poisons:OnEnable()
     ns.On("PLAYER_EQUIPMENT_CHANGED", Update)
+    ns.On("GET_ITEM_INFO_RECEIVED", Update)
     ns.OnUnit("UNIT_INVENTORY_CHANGED", Update)
     ns.Listen("FORM_CHANGED", Update)
+    for itemID in pairs(STONE_FILE) do
+        ItemIcon(itemID)
+    end
+    for _, itemID in pairs(STONE_ITEM) do
+        ItemIcon(itemID)
+    end
     Update()
 end

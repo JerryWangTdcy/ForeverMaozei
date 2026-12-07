@@ -196,8 +196,9 @@ ns.RegisterLocale("zhCN", {
     ["Smooth fill"] = "平滑填充",
     ["SHARPENING STONES"] = "磨刀石",
     ["Watch sharpening stones"] = "监控磨刀石",
-    ["Main hand sits left of the energy bar, off hand right, just outside the poison. The icon is the stone on that weapon, and the time left sits above it. With no stone the icon dims and reads as missing."] = "主手在能量条左侧，副手在右侧，贴在毒药外侧。图标用这只手上的磨刀石，上面是剩余时间。没有磨刀石时图标变暗，并显示未磨。",
+    ["The main-hand stone sits on the top-left corner of the left poison, the off-hand stone on the top-right corner of the right poison. The icon is the stone on that weapon, and the time left sits above it. With no stone the icon dims and reads as missing."] = "主手磨刀石在左侧毒药的左上角，副手在右侧毒药的右上角。图标用这只手上的磨刀石，上面是剩余时间。没有磨刀石时图标变暗，并显示未磨。",
     ["No stone"] = "未磨",
+    ["Apply poison"] = "涂毒",
     ["Behind the main bar"] = "叠在主资源条下面",
 
     -- Combo points
@@ -263,6 +264,12 @@ ns.RegisterLocale("zhCN", {
     ["Warning colour (Rip / Rake)"] = "警示颜色（割裂 / 切割）",
 
     -- Cooldowns
+    ["BUFF TRACKER"] = "增益追踪",
+    ["Track buffs"] = "追踪增益",
+    ["A row above the skill icons. Venom, and weapon-enchant procs that leave a buff with a duration (Crusader). Each icon is half a skill icon, with the seconds left in yellow in the middle. Unlock the HUD to drag the whole row. Procs with no duration, such as Fiery Weapon, stay hidden."] = "技能图标上方的一排。毒针，以及会留下持续时间的武器附魔触发（十字军）。图标是技能图标的一半，正中是黄色剩余秒数。解锁 HUD 后可以拖动整排。没有持续时间的触发（例如烈焰武器）不会出现。",
+    ["MH"] = "主",
+    ["OH"] = "副",
+    ["Drag"] = "拖动",
     ["TOP ROW (ESSENTIAL)"] = "上排（核心）",
     ["BOTTOM ROW (UTILITY)"] = "下排（功能）",
     ["Show this row"] = "显示这一排",
