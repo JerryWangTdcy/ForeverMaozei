@@ -466,15 +466,17 @@ end
 
 local function PlaceStone(stone, poison, side)
     local primary = ns.modules.ResourceBars.primary
+    -- Halfway from the outer top corner to the poison's centre.
+    local inset = SIZE * 0.25
     stone:ClearAllPoints()
     if side == "main" then
         if poison:IsShown() then
-            stone:SetPoint("CENTER", poison, "TOPLEFT", 0, 0)
+            stone:SetPoint("CENTER", poison, "TOPLEFT", inset, -inset)
         else
             stone:SetPoint("CENTER", primary, "TOPLEFT", -GAP, 0)
         end
     elseif poison:IsShown() then
-        stone:SetPoint("CENTER", poison, "TOPRIGHT", 0, 0)
+        stone:SetPoint("CENTER", poison, "TOPRIGHT", -inset, -inset)
     else
         stone:SetPoint("CENTER", primary, "TOPRIGHT", GAP, 0)
     end
