@@ -210,6 +210,37 @@ local function ApplySmallerCountdown(cooldown)
     cooldown.__applyingFont = false
 end
 
+-- The countdown number is a fontstring the cooldown widget keeps turning back on. While a buff
+-- duration owns the icon, force that number off without reading its alpha (that value is secret
+-- in combat and comparing it throws).
+local function MuteCooldownText(cooldown, mute)
+    local alpha = mute and 0 or 1
+    local function muteOne(region)
+        pcall(region.SetAlpha, region, alpha)
+    end
+    pcall(function()
+        if cooldown.Text then
+            muteOne(cooldown.Text)
+        end
+        for _, region in ipairs({ cooldown:GetRegions() }) do
+            local ok, kind = pcall(region.GetObjectType, region)
+            if ok and kind == "FontString" then
+                muteOne(region)
+            end
+        end
+        for _, child in ipairs({ cooldown:GetChildren() }) do
+            if child.GetRegions then
+                for _, region in ipairs({ child:GetRegions() }) do
+                    local ok, kind = pcall(region.GetObjectType, region)
+                    if ok and kind == "FontString" then
+                        muteOne(region)
+                    end
+                end
+            end
+        end
+    end)
+end
+
 local function CreateIcon(holder)
     local icon = CreateFrame("Frame", nil, holder)
     Style.CreateIcon(icon)
@@ -217,11 +248,52 @@ local function CreateIcon(holder)
     icon.cooldown:SetDrawEdge(false)
     icon.onCooldown = nil
     if hooksecurefunc then
-        hooksecurefunc(icon.cooldown, "SetCooldown", ApplySmallerCountdown)
-        if icon.cooldown.SetCooldownFromDurationObject then
-            hooksecurefunc(icon.cooldown, "SetCooldownFromDurationObject", ApplySmallerCountdown)
+        local function AfterCooldownSet(self)
+            if self.__inCooldownHook then
+                return
+            end
+            self.__inCooldownHook = true
+            ApplySmallerCountdown(self)
+            -- A buff timer is showing this icon's duration. The spell cooldown keeps running,
+            -- but its own numbers stay hidden so the two readouts do not stack.
+            if self.__suppressNumbers then
+                pcall(self.SetDrawSwipe, self, false)
+                if self.SetHideCountdownNumbers then
+                    pcall(self.SetHideCountdownNumbers, self, true)
+                end
+                MuteCooldownText(self, true)
+            end
+            self.__inCooldownHook = nil
         end
+        hooksecurefunc(icon.cooldown, "SetCooldown", AfterCooldownSet)
+        if icon.cooldown.SetCooldownFromDurationObject then
+            hooksecurefunc(icon.cooldown, "SetCooldownFromDurationObject", AfterCooldownSet)
+        end
+        -- SetCooldown shows this frame again. Put it back while the buff duration is up.
+        hooksecurefunc(icon.cooldown, "Show", function(self)
+            if not self.__suppressNumbers or self.__forcingShow then
+                return
+            end
+            self.__forcingShow = true
+            pcall(self.Hide, self)
+            self.__forcingShow = nil
+        end)
     end
+    -- Hidden frames do not run OnUpdate, so the icon (which stays shown) re-hides the spell
+    -- countdown if the widget turns it back on between spell events.
+    icon:HookScript("OnUpdate", function(self)
+        local cooldown = self.cooldown
+        if not cooldown or not cooldown.__suppressNumbers or cooldown.__forcingShow then
+            return
+        end
+        cooldown.__forcingShow = true
+        pcall(cooldown.Hide, cooldown)
+        if cooldown.SetHideCountdownNumbers then
+            pcall(cooldown.SetHideCountdownNumbers, cooldown, true)
+        end
+        MuteCooldownText(cooldown, true)
+        cooldown.__forcingShow = nil
+    end)
     -- Above the swipe, so the key stays readable while on cooldown.
     icon.keyFrame = CreateFrame("Frame", nil, icon)
     icon.keyFrame:SetAllPoints(icon)
@@ -481,28 +553,61 @@ local function ArmRange(wanted)
 end
 
 local BLADE_FLURRY = 13877
+local EVASION_RANKS = { 5277, 26669 }
+local EVASION = { [5277] = true, [26669] = true }
+local SPRINT_RANKS = { 2983, 8696, 11305 }
+local SPRINT = { [2983] = true, [8696] = true, [11305] = true }
 
--- True when Blade Flurry's buff is up, false when it is not, nil when combat sealed the answer.
--- A nil result is not treated as "up": the aura button's OnShow still sets icon.bladeBuff.
-local function BladeFlurryUp()
+-- True when the buff is up, false when it is not, nil when combat sealed the answer.
+-- A nil result is not treated as "up": the aura button's OnShow still sets the icon flag.
+local function AuraUp(spellIDs)
     if not (C_UnitAuras and C_UnitAuras.GetPlayerAuraBySpellID) then
         return nil
     end
-    local ok, aura = pcall(C_UnitAuras.GetPlayerAuraBySpellID, BLADE_FLURRY)
-    if not ok or ns.IsSecret(aura) then
+    local unknown = false
+    for i = 1, #spellIDs do
+        local ok, aura = pcall(C_UnitAuras.GetPlayerAuraBySpellID, spellIDs[i])
+        if not ok or ns.IsSecret(aura) then
+            unknown = true
+        elseif type(aura) == "table" then
+            return true
+        end
+    end
+    if unknown then
         return nil
     end
-    if aura == nil then
-        return false
-    end
-    return type(aura) == "table"
+    return false
+end
+
+local function BladeFlurryUp()
+    return AuraUp({ BLADE_FLURRY })
+end
+
+local function EvasionUp()
+    return AuraUp(EVASION_RANKS)
+end
+
+local function SprintUp()
+    return AuraUp(SPRINT_RANKS)
 end
 
 local function ShowCooldownFace(cooldown, show)
-    cooldown:SetDrawSwipe(show and true or false)
-    if cooldown.SetHideCountdownNumbers then
-        cooldown:SetHideCountdownNumbers(not show)
+    cooldown.__suppressNumbers = not show
+    if not show then
+        -- Hide the whole spell countdown. Its numbers ignore SetHideCountdownNumbers once a
+        -- duration object is running, so they stacked on the buff time.
+        pcall(cooldown.Hide, cooldown)
+        return
     end
+    cooldown.__forcingShow = true
+    pcall(cooldown.SetAlpha, cooldown, 1)
+    pcall(cooldown.Show, cooldown)
+    cooldown.__forcingShow = nil
+    pcall(cooldown.SetDrawSwipe, cooldown, true)
+    if cooldown.SetHideCountdownNumbers then
+        pcall(cooldown.SetHideCountdownNumbers, cooldown, false)
+    end
+    MuteCooldownText(cooldown, false)
 end
 
 -- Is the spell on a real cooldown (not just the global cooldown)? Plain boolean, or nil.
@@ -533,20 +638,46 @@ local function SpellOnCooldown(spellID)
 end
 CD.SpellOnCooldown = SpellOnCooldown
 
+local function PaintSpellCooldown(cooldown, spellID)
+    local shown = false
+    if C_Spell and C_Spell.GetSpellCooldownDuration and cooldown.SetCooldownFromDurationObject then
+        local ok, duration = pcall(C_Spell.GetSpellCooldownDuration, spellID, true)
+        if ok and duration then
+            shown = pcall(cooldown.SetCooldownFromDurationObject, cooldown, duration, true)
+        end
+    end
+    if not shown and C_Spell and C_Spell.GetSpellCooldown then
+        local ok, info = pcall(C_Spell.GetSpellCooldown, spellID)
+        local start = ok and type(info) == "table" and ns.PlainNumber(info.startTime)
+        local duration = ok and type(info) == "table" and ns.PlainNumber(info.duration)
+        if start and duration then
+            cooldown:SetCooldown(start, duration)
+            shown = true
+        end
+    end
+    return shown
+end
+
 local function UpdateSpell(icon, entry, cfg)
     local spellID = entry.id
     local cooldown = icon.cooldown
-    -- While a timed effect is up (Blade Flurry, and the bottom-row buffs and controls), the icon
-    -- shows that duration (Hints.lua, same look as Slice and Dice). The spell cooldown is still
-    -- running; draw it only after the effect ends.
-    local buffUp = icon.coverBuff or (spellID == BLADE_FLURRY and (icon.bladeBuff or BladeFlurryUp() == true))
+    -- While a timed effect is up (Evasion, Blade Flurry, Sprint, and the other buffs), the aura
+    -- timer on the icon is the remaining duration. The spell cooldown keeps running underneath
+    -- with its numbers hidden, and is shown again when that timer hides.
+    local buffUp = icon.coverBuff
+        or (spellID == BLADE_FLURRY and (icon.bladeBuff or BladeFlurryUp() == true))
+        or (EVASION[spellID] and (icon.evasionBuff or EvasionUp() == true))
+        or (SPRINT[spellID] and (icon.sprintBuff or SprintUp() == true))
     if buffUp then
-        cooldown:Clear()
+        cooldown.__suppressNumbers = true
+        if PaintSpellCooldown(cooldown, spellID) then
+            icon.onCooldown = true
+        end
         ShowCooldownFace(cooldown, false)
-        icon.onCooldown = false
         icon.texture:SetVertexColor(1, 1, 1)
         return false
     end
+    pcall(cooldown.SetReverse, cooldown, false)
     ShowCooldownFace(cooldown, true)
     local onCooldown = SpellOnCooldown(spellID)
     if onCooldown == nil then
@@ -554,21 +685,7 @@ local function UpdateSpell(icon, entry, cfg)
     end
     icon.onCooldown = onCooldown
     if onCooldown then
-        local shown = false
-        if C_Spell.GetSpellCooldownDuration and cooldown.SetCooldownFromDurationObject then
-            local ok, duration = pcall(C_Spell.GetSpellCooldownDuration, spellID, true)
-            if ok and duration then
-                shown = pcall(cooldown.SetCooldownFromDurationObject, cooldown, duration, true)
-            end
-        end
-        if not shown then
-            local ok, info = pcall(C_Spell.GetSpellCooldown, spellID)
-            local start = ok and type(info) == "table" and ns.PlainNumber(info.startTime)
-            local duration = ok and type(info) == "table" and ns.PlainNumber(info.duration)
-            if start and duration then
-                cooldown:SetCooldown(start, duration)
-            end
-        end
+        PaintSpellCooldown(cooldown, spellID)
     else
         cooldown:Clear()
     end

@@ -41,8 +41,8 @@
 -- Sharpening stones, when primary.whetstone is on, sit on the outer top corner of each
 -- poison: top-left of the main-hand icon, top-right of the off-hand icon. The icon
 -- is that stone's item (asked of the client), and the time left sits above it. A hand with
--- no stone shows a dim icon and "no stone" instead. Stones and poisons share one temporary
--- enchant on 1.60, so a hand shows whichever of the two is actually applied.
+-- no stone shows a dim icon and "no stone" instead. A stone is a temporary enchant. A poison
+-- on the same hand is reported as an imbue, so both have to be read or the poison looks missing.
 local ADDON, ns = ...
 if not ns.isRogue then
     return
@@ -123,6 +123,7 @@ local ICON_BY_ENCHANT = {
 local MAIN_SLOT = (Enum and Enum.WeaponSlot and Enum.WeaponSlot.MainHand) or 0
 local OFF_SLOT = (Enum and Enum.WeaponSlot and Enum.WeaponSlot.OffHand) or 1
 local TEMPORARY = (Enum and Enum.ItemEnchantType and Enum.ItemEnchantType.Temporary) or 2
+local IMBUE = (Enum and Enum.ItemEnchantType and Enum.ItemEnchantType.Imbue) or 3
 
 local function CreateIcon()
     local frame = CreateFrame("Frame", nil, ns.hud)
@@ -177,11 +178,19 @@ local function Plain(value)
     return value
 end
 
-local function IsPoison(enchantID, iconID)
+-- A sharpening stone never carries charges. A positive charge count is a poison whose enchant
+-- id is not in the map yet. Stones are excluded first so a stone id is never read as poison.
+local function IsPoison(enchantID, iconID, charges)
+    if type(enchantID) == "number" and STONE_ITEM[enchantID] then
+        return false
+    end
     if type(enchantID) == "number" and ICON_BY_ENCHANT[enchantID] then
         return true
     end
     if type(iconID) == "number" and POISON_ICONS[iconID] then
+        return true
+    end
+    if type(charges) == "number" and charges > 0 then
         return true
     end
     return false
@@ -217,8 +226,8 @@ local function TimeLabel(seconds)
     return string.format("%ds", seconds)
 end
 
--- Every temporary enchant on one hand. Poison and a sharpening stone share this slot on
--- 1.60, but a list that carries both is honoured so each icon can show its own.
+-- Temporary enchants are sharpening stones. Imbues are poisons, including when a stone is
+-- also on that hand. Permanent enchants (Crusader and the like) stay out of both icons.
 local function TemporaryList(list)
     local found = {}
     if type(list) ~= "table" or ns.IsSecret(list) then
@@ -233,8 +242,8 @@ local function TemporaryList(list)
             local enchantType = Plain(info.enchantType)
             local enchantID = Plain(info.enchantID)
             local iconID = Plain(info.enchantIconID)
-            local temporary = enchantType == nil or enchantType == TEMPORARY
-            if has and temporary and (enchantID or iconID) then
+            local kept = enchantType == nil or enchantType == TEMPORARY or enchantType == IMBUE
+            if has and kept and (enchantID or iconID) then
                 found[#found + 1] = {
                     enchantID = enchantID,
                     iconID = iconID,
@@ -286,7 +295,7 @@ end
 
 local function PickPoison(list)
     for _, info in ipairs(list) do
-        if IsPoison(info.enchantID, info.iconID) then
+        if IsPoison(info.enchantID, info.iconID, info.charges) then
             if not (type(info.iconID) == "number" and info.iconID > 0) then
                 info.iconID = ICON_BY_ENCHANT[info.enchantID]
             end
@@ -326,7 +335,7 @@ end
 
 local function PickStone(list)
     for _, info in ipairs(list) do
-        if not IsPoison(info.enchantID, info.iconID) then
+        if not IsPoison(info.enchantID, info.iconID, info.charges) then
             local itemID = info.enchantID and STONE_ITEM[info.enchantID]
             if itemID then
                 local clientIcon = type(info.iconID) == "number" and info.iconID > 0 and info.iconID or nil

@@ -676,6 +676,10 @@ local debuffs = {
         on = function() return true end, window = function() return H().rakeWindow end, coverCooldown = true },
     ghostly = { form = "cat", ranks = { 14278 }, icons = { 14278 }, unit = "player", filter = "HELPFUL",
         on = function() return true end, window = function() return H().rakeWindow end, coverCooldown = true },
+    -- Evasion, drawn like Blade Flurry. The spell cooldown underneath stays hidden until this
+    -- duration ends (Cooldowns.lua reads icon.evasionBuff).
+    evasion = { form = "cat", ranks = { 5277, 26669 }, icons = { 5277 }, unit = "player", filter = "HELPFUL",
+        on = function() return true end, window = function() return H().rakeWindow end, coverCooldown = true },
     blind = { form = "cat", ranks = { 2094 }, icons = { 2094 }, filter = "HARMFUL|PLAYER",
         on = function() return true end, window = function() return H().rakeWindow end, coverCooldown = true },
     gouge = { form = "cat", ranks = { 1776, 1777, 8629, 11285, 11286, 38764, 38768 }, icons = { 1776 }, filter = "HARMFUL|PLAYER",
@@ -780,6 +784,45 @@ local function InitOthersButton(button, size)
     button.othersPlus = plus
 end
 
+-- Hide the spell countdown for as long as this buff's own duration is on the icon.
+local function CoverIcon(icon, key)
+    icon.coverBuff = true
+    if key == "bladeFlurry" then
+        icon.bladeBuff = true
+    elseif key == "evasion" then
+        icon.evasionBuff = true
+    elseif key == "sprint" then
+        icon.sprintBuff = true
+    end
+    local spell = icon.cooldown
+    if spell then
+        spell.__suppressNumbers = true
+        pcall(spell.Hide, spell)
+    end
+    if icon.texture then
+        icon.texture:SetDesaturated(false)
+    end
+end
+
+local function UncoverIcon(icon, key)
+    icon.coverBuff = nil
+    if key == "bladeFlurry" then
+        icon.bladeBuff = nil
+    elseif key == "evasion" then
+        icon.evasionBuff = nil
+    elseif key == "sprint" then
+        icon.sprintBuff = nil
+    end
+    icon.onCooldown = true
+    if icon.cooldown then
+        icon.cooldown.__suppressNumbers = nil
+    end
+    local cd = ns.modules.Cooldowns
+    if cd and cd.UpdateAll then
+        cd.UpdateAll()
+    end
+end
+
 local function InitButton(button, key, size, window, color, path, present, stacks)
     button:SetSize(size, size)
     button:EnableMouse(false)
@@ -790,7 +833,9 @@ local function InitButton(button, key, size, window, color, path, present, stack
         child:SetAlpha(0)
     end
     local cooldown = CreateFrame("Cooldown", nil, button, "CooldownFrameTemplate")
+    button.maoDuration = cooldown
     cooldown:SetAllPoints(button)
+    cooldown:SetFrameLevel(button:GetFrameLevel() + 4)
     cooldown:SetDrawEdge(false)
     cooldown:SetReverse(true)
     if present then
@@ -804,44 +849,56 @@ local function InitButton(button, key, size, window, color, path, present, stack
     if button.SetDurationCooldown then
         pcall(button.SetDurationCooldown, button, cooldown)
     end
+    -- The aura button draws its own duration as well as the cooldown we just added. Keep the
+    -- built-in one off so only one number sits on the icon.
+    local function MuteBuiltinDuration(self)
+        if self.Duration then
+            pcall(self.Duration.SetAlpha, self.Duration, 0)
+        end
+        pcall(function()
+            for _, region in ipairs({ self:GetRegions() }) do
+                local ok, kind = pcall(region.GetObjectType, region)
+                if ok and kind == "FontString" then
+                    pcall(region.SetAlpha, region, 0)
+                end
+            end
+            local keep = self.maoDuration
+            for _, child in ipairs({ self:GetChildren() }) do
+                if child ~= keep and child.SetHideCountdownNumbers then
+                    pcall(child.SetHideCountdownNumbers, child, true)
+                    pcall(child.SetAlpha, child, 0)
+                end
+            end
+        end)
+    end
+    MuteBuiltinDuration(button)
+    button:HookScript("OnUpdate", MuteBuiltinDuration)
     if stacks then
         AddStacks(button, size)
     end
     if debuffs[key].coverCooldown then
-        button:HookScript("OnShow", function()
+        button:HookScript("OnShow", function(self)
+            debuffs[key].liveButton = self
             local icon = debuffs[key].icon
-            if not icon then
-                return
-            end
-            icon.coverBuff = true
-            if key == "bladeFlurry" then
-                icon.bladeBuff = true
-            end
-            if icon.cooldown then
-                icon.cooldown:Clear()
-                icon.cooldown:SetDrawSwipe(false)
-                if icon.cooldown.SetHideCountdownNumbers then
-                    icon.cooldown:SetHideCountdownNumbers(true)
-                end
-            end
-            if icon.texture then
-                icon.texture:SetDesaturated(false)
+            if icon then
+                CoverIcon(icon, key)
             end
         end)
         button:HookScript("OnHide", function()
             local icon = debuffs[key].icon
-            if not icon then
-                return
-            end
-            icon.coverBuff = nil
-            if key == "bladeFlurry" then
-                icon.bladeBuff = nil
-            end
-            local cd = ns.modules.Cooldowns
-            if cd and cd.UpdateAll then
-                cd.UpdateAll()
+            if icon then
+                UncoverIcon(icon, key)
             end
         end)
+        local shownOk, shown = pcall(function()
+            return button:IsShown() == true
+        end)
+        if shownOk and shown then
+            debuffs[key].liveButton = button
+            if debuffs[key].icon then
+                CoverIcon(debuffs[key].icon, key)
+            end
+        end
     end
 
     -- The "about to expire" border: a FontString whose text is a texture, coloured by time left.
@@ -1003,7 +1060,20 @@ local function AnchorDebuffs()
             here = debuff.form == kind and (not debuff.hint or FormOn(kind)) and debuff.on(kind)
         end
         local icon = here and FindIcon(debuff.icons) or nil
+        local previous = debuff.icon
         debuff.icon = icon
+        if previous and previous ~= icon then
+            previous.coverBuff = nil
+            previous.bladeBuff = nil
+            previous.evasionBuff = nil
+            previous.sprintBuff = nil
+            if previous.cooldown then
+                previous.cooldown.__suppressNumbers = nil
+                previous.cooldown.__forcingShow = true
+                pcall(previous.cooldown.Show, previous.cooldown)
+                previous.cooldown.__forcingShow = nil
+            end
+        end
         if not icon then
             debuff.holder:Hide()
         else
@@ -1021,6 +1091,14 @@ local function AnchorDebuffs()
                 ApplyContainer(key)
             end
             debuff.holder:SetShown(debuff.anchoredTo == icon)
+            if debuff.coverCooldown and debuff.liveButton then
+                local ok, shown = pcall(function()
+                    return debuff.liveButton:IsShown() == true
+                end)
+                if ok and shown then
+                    CoverIcon(icon, key)
+                end
+            end
         end
     end
 end
