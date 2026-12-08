@@ -345,13 +345,6 @@ ns.DEFAULTS = {
     },
     cdTop = Row(36, 6, "hide"),
     cdBottom = Row(28, 8, "dim"),
-    -- Timed buffs above the top skill row (Buffs.lua). Not in hud.order: a buff appearing
-    -- must not push the rest of the HUD. x/y are offsets from the top of that row.
-    buffs = {
-        enabled = true,
-        x = 0,
-        y = 2,
-    },
     -- The game's own Cooldown Manager display next to our rows (Options/Conflict.lua).
     native = {
         hide = false, -- switch the game's own display off on this character (Options/Onboarding.lua)

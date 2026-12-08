@@ -36,7 +36,7 @@
 -- Weapon poisons beside the energy bar: main hand on the left, off hand on the right.
 -- The icons stay up. Charges sit on the icon; the time left sits under it. With no charges
 -- left, or no time left, or no poison at all, the icon turns grey, gains a red edge and a
--- mark, and the line under it reads "apply poison" on a red plate. primary.poisonFlash
+-- mark, and the line under it reads "apply poison" in red, with no plate. primary.poisonFlash
 -- pulses that edge; off leaves it lit.
 -- Sharpening stones, when primary.whetstone is on, sit on the outer top corner of each
 -- poison: top-left of the main-hand icon, top-right of the off-hand icon. The icon
@@ -427,6 +427,7 @@ local function StartFlash(frame)
 end
 
 local function ShowAlert(frame, side)
+    frame.missingAlert = true
     local mark = frame.alertMark
     Style.SetFont(mark, 16)
     mark:SetTextColor(POISON_RED[1], POISON_RED[2], POISON_RED[3], 1)
@@ -438,22 +439,21 @@ local function ShowAlert(frame, side)
         mark:SetPoint("TOPLEFT", frame, "TOPLEFT", -1, 1)
     end
     mark:Show()
-    local plate = frame.alertPlate
-    plate:ClearAllPoints()
-    plate:SetSize(40, 16)
-    plate:SetPoint("TOP", frame, "BOTTOM", 0, 0)
-    plate:Show()
+    if frame.alertPlate then
+        frame.alertPlate:Hide()
+    end
     local text = frame.timeText
     text:ClearAllPoints()
-    text:SetPoint("CENTER", plate, "CENTER", 0, 0)
+    text:SetPoint("TOP", frame, "BOTTOM", 0, -1)
     Style.SetFont(text, 13, true)
-    text:SetTextColor(1, 1, 1, 1)
+    text:SetTextColor(POISON_RED[1], POISON_RED[2], POISON_RED[3], 1)
     text:SetText(ns.L["Apply poison"])
     text:Show()
 end
 
 local function HideAlert(frame)
     StopFlash(frame)
+    frame.missingAlert = nil
     if frame.alertMark then
         frame.alertMark:Hide()
     end
@@ -495,7 +495,7 @@ local function ApplyOne(frame, poison, side)
         frame:Show()
         return
     end
-    if frame.alertFlashing or (frame.alertPlate and frame.alertPlate:IsShown()) then
+    if frame.alertFlashing or frame.missingAlert then
         HideAlert(frame)
         Style.ApplyIconLook(frame)
         frame.texture:SetTexture(icon)

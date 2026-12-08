@@ -41,7 +41,6 @@ Modules\HealthBar.lua
 Modules\ComboPoints.lua
 Modules\NativeCDM.lua
 Modules\Cooldowns.lua
-Modules\Buffs.lua
 Modules\Hints.lua
 Modules\CastSounds.lua
 Modules\Layout.lua

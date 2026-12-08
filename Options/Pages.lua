@@ -476,10 +476,6 @@ UI.RegisterPage("cooldowns", function() return ns.L["Cooldowns"] end, function(p
         end
         UI.SyncCurrent()
     end }, L["Avoids seeing every cooldown twice. Only this character changes, and the game's setting is put back when you log out. Your tracked list stays: Miao Litter keeps reading it."])
-    page:Header(L["BUFF TRACKER"])
-    page:Toggle(L["Track buffs"], "buffs.enabled", L["A row above the skill icons. Venom, and weapon procs that leave a buff with a duration (Crusader, Felstriker). The icon is the one the game uses for that proc. Each icon is half a skill icon, with the seconds left in yellow in the middle. Unlock the HUD to drag the whole row. Procs with no duration, such as Fiery Weapon, stay hidden."])
-    page:Slider(L["Horizontal offset"], "buffs.x", -600, 600, 1, "%d", L["Moves this row away from its place. Its room in the HUD stays, so nothing else moves."])
-    page:Slider(L["Vertical offset"], "buffs.y", -600, 600, 1, "%d", L["Moves this row away from its place. Its room in the HUD stays, so nothing else moves."])
     page:Header(L["BOTH ROWS"])
     page:Note(L["Shape, border and overlay of the icons are on the Appearance page."])
     page:Toggle(L["Countdown numbers"], "icons.showNumbers")
