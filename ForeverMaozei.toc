@@ -5,7 +5,7 @@
 ## Notes: Rogue adaptation of Miao Litter for WoW Forever. Original author Elspeth (@SOSO财高八抖), GPL-2.0-only. Energy, combo points, poisons, and hints for every rogue tree.
 ## Notes-zhCN: 《猫砂》的潜行者改版。原作者 Elspeth（@SOSO财高八抖），许可仍为 GPL-2.0-only。能量、连击点、毒药，以及三系天赋共用的提示。
 ## Notes-zhTW: 《貓砂》的盜賊改版。原作者 Elspeth（@SOSO財高八抖），許可仍為 GPL-2.0-only。能量、連擊點、毒藥，以及三系天賦共用的提示。
-## Author: Elspeth (@SOSO财高八抖)
+## Author: 小鱼闹窝
 ## X-Website: https://miao.tips
 ## X-License: GPL-2.0-only
 ## X-Notice: 毛贼 is a rogue adaptation of Miao Litter by Elspeth (@SOSO财高八抖), GPL-2.0-only. Keep this licence, the original author, and the tribute to Kuron.
