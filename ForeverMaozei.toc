@@ -10,7 +10,7 @@
 ## X-License: GPL-2.0-only
 ## X-Notice: 毛贼 is a rogue adaptation of Miao Litter by Elspeth (@SOSO财高八抖), GPL-2.0-only. Keep this licence, the original author, and the tribute to Kuron.
 ## X-Curse-Project-ID: 1810878
-## Version: 1.0.1
+## Version: 1.0.2
 ## SavedVariables: ForeverMaozeiDB
 ## OptionalDeps: EllesmereUI, LibSharedMedia-3.0
 ## IconTexture: Interface\AddOns\ForeverMaozei\Media\Textures\logo
