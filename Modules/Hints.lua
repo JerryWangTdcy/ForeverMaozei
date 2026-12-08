@@ -668,7 +668,7 @@ local debuffs = {
         on = function() return true end, window = function() return H().rakeWindow end, coverCooldown = true },
     -- Bottom-row abilities that leave a timed effect. While it is up the icon shows that time
     -- (same look as Slice and Dice) and the spell cooldown stays hidden (Cooldowns.lua).
-    sprint = { form = "cat", ranks = { 2983, 8696, 11305 }, icons = { 2983 }, unit = "player", filter = "HELPFUL",
+    sprint = { form = "cat", ranks = { 2983, 8696, 11305 }, icons = { 2983, 8696, 11305 }, unit = "player", filter = "HELPFUL",
         on = function() return true end, window = function() return H().rakeWindow end, coverCooldown = true },
     cloak = { form = "cat", ranks = { 31224 }, icons = { 31224 }, unit = "player", filter = "HELPFUL",
         on = function() return true end, window = function() return H().rakeWindow end, coverCooldown = true },
@@ -784,39 +784,95 @@ local function InitOthersButton(button, size)
     button.othersPlus = plus
 end
 
--- Hide the spell countdown for as long as this buff's own duration is on the icon.
-local function CoverIcon(icon, key)
-    icon.coverBuff = true
-    if key == "bladeFlurry" then
-        icon.bladeBuff = true
-    elseif key == "evasion" then
-        icon.evasionBuff = true
-    elseif key == "sprint" then
-        icon.sprintBuff = true
+local function EachRowIcon(func)
+    local rows = ns.modules.Cooldowns and ns.modules.Cooldowns.rows
+    if not rows then
+        return
     end
-    local spell = icon.cooldown
-    if spell then
-        spell.__suppressNumbers = true
-        pcall(spell.Hide, spell)
-    end
-    if icon.texture then
-        icon.texture:SetDesaturated(false)
+    for _, rowKey in ipairs({ "cdTop", "cdBottom" }) do
+        local row = rows[rowKey]
+        if row then
+            for index, icon in ipairs(row.icons) do
+                func(icon, row.entries[index])
+            end
+        end
     end
 end
 
+local function EntryName(entry)
+    if entry and entry.kind == "spell" then
+        return S.Name(entry.id)
+    end
+end
+
+-- Hide the spell countdown for as long as this buff's own duration is on the icon.
+-- Every icon of that spell is included: Sprint's ranks can sit on the bar as more than one button,
+-- and only the first one used to lose its cooldown number.
+local function CoverIcon(icon, key)
+    local function suppress(target)
+        target.coverBuff = true
+        target.coverKey = key
+        if key == "bladeFlurry" then
+            target.bladeBuff = true
+        elseif key == "evasion" then
+            target.evasionBuff = true
+        elseif key == "sprint" then
+            target.sprintBuff = true
+        end
+        local spell = target.cooldown
+        if spell then
+            spell.__suppressNumbers = true
+            pcall(spell.Clear, spell)
+            pcall(spell.SetAlpha, spell, 0)
+            pcall(spell.Hide, spell)
+        end
+        if target.texture then
+            target.texture:SetDesaturated(false)
+        end
+    end
+    local name
+    EachRowIcon(function(other, entry)
+        if other == icon then
+            name = EntryName(entry)
+        end
+    end)
+    suppress(icon)
+    if not name then
+        return
+    end
+    EachRowIcon(function(other, entry)
+        if other ~= icon and EntryName(entry) == name then
+            suppress(other)
+        end
+    end)
+end
+
 local function UncoverIcon(icon, key)
-    icon.coverBuff = nil
-    if key == "bladeFlurry" then
-        icon.bladeBuff = nil
-    elseif key == "evasion" then
-        icon.evasionBuff = nil
-    elseif key == "sprint" then
-        icon.sprintBuff = nil
+    local function release(target)
+        target.coverBuff = nil
+        target.coverKey = nil
+        if key == "bladeFlurry" then
+            target.bladeBuff = nil
+        elseif key == "evasion" then
+            target.evasionBuff = nil
+        elseif key == "sprint" then
+            target.sprintBuff = nil
+        end
+        target.onCooldown = true
+        if target.cooldown then
+            target.cooldown.__suppressNumbers = nil
+            target.cooldown.__clearedForBuff = nil
+            pcall(target.cooldown.SetAlpha, target.cooldown, 1)
+        end
     end
-    icon.onCooldown = true
-    if icon.cooldown then
-        icon.cooldown.__suppressNumbers = nil
+    if icon then
+        release(icon)
     end
+    EachRowIcon(function(other)
+        if other ~= icon and other.coverKey == key then
+            release(other)
+        end
+    end)
     local cd = ns.modules.Cooldowns
     if cd and cd.UpdateAll then
         cd.UpdateAll()
@@ -878,13 +934,28 @@ local function InitButton(button, key, size, window, color, path, present, stack
     end
     if debuffs[key].coverCooldown then
         button:HookScript("OnShow", function(self)
-            debuffs[key].liveButton = self
-            local icon = debuffs[key].icon
+            self.maoUp = true
+            local debuff = debuffs[key]
+            debuff.liveButton = self
+            local icon = debuff.icon
+            if not icon then
+                local find = ns.modules.Cooldowns and ns.modules.Cooldowns.FindIcon
+                if find then
+                    for _, id in ipairs(debuff.icons) do
+                        icon = find(S.Name(S.Known(id) or id))
+                        if icon then
+                            break
+                        end
+                    end
+                end
+            end
             if icon then
+                debuff.icon = icon
                 CoverIcon(icon, key)
             end
         end)
-        button:HookScript("OnHide", function()
+        button:HookScript("OnHide", function(self)
+            self.maoUp = false
             local icon = debuffs[key].icon
             if icon then
                 UncoverIcon(icon, key)
@@ -894,6 +965,7 @@ local function InitButton(button, key, size, window, color, path, present, stack
             return button:IsShown() == true
         end)
         if shownOk and shown then
+            button.maoUp = true
             debuffs[key].liveButton = button
             if debuffs[key].icon then
                 CoverIcon(debuffs[key].icon, key)
@@ -1091,13 +1163,8 @@ local function AnchorDebuffs()
                 ApplyContainer(key)
             end
             debuff.holder:SetShown(debuff.anchoredTo == icon)
-            if debuff.coverCooldown and debuff.liveButton then
-                local ok, shown = pcall(function()
-                    return debuff.liveButton:IsShown() == true
-                end)
-                if ok and shown then
-                    CoverIcon(icon, key)
-                end
+            if debuff.coverCooldown and debuff.liveButton and debuff.liveButton.maoUp then
+                CoverIcon(icon, key)
             end
         end
     end

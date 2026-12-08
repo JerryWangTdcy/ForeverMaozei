@@ -154,7 +154,15 @@ local function BuildEntries(rowKey)
             end
         end
         if entry then
+            -- Ranks of one spell share a name (Sprint). Keep a single icon, or each rank
+            -- draws its own cooldown on top of the buff time.
             local key = entry.kind .. entry.id
+            if entry.kind == "spell" then
+                local name = S.Name(entry.id)
+                if name then
+                    key = "spell:" .. name
+                end
+            end
             if not seen[key] then
                 seen[key] = true
                 entries[#entries + 1] = entry
@@ -189,7 +197,7 @@ local function RememberCountdownFont(cooldown)
 end
 
 local function ApplySmallerCountdown(cooldown)
-    if not cooldown.__smallerCountdown or cooldown.__applyingFont then
+    if not cooldown.__smallerCountdown or cooldown.__applyingFont or cooldown.__smallerApplied then
         return
     end
     if not RememberCountdownFont(cooldown) then
@@ -208,6 +216,8 @@ local function ApplySmallerCountdown(cooldown)
         end
     end
     cooldown.__applyingFont = false
+    -- Once only. Calling this on every cooldown refresh stacked a second readout on Sprint.
+    cooldown.__smallerApplied = true
 end
 
 -- The countdown number is a fontstring the cooldown widget keeps turning back on. While a buff
@@ -287,6 +297,8 @@ local function CreateIcon(holder)
             return
         end
         cooldown.__forcingShow = true
+        pcall(cooldown.Clear, cooldown)
+        pcall(cooldown.SetAlpha, cooldown, 0)
         pcall(cooldown.Hide, cooldown)
         if cooldown.SetHideCountdownNumbers then
             pcall(cooldown.SetHideCountdownNumbers, cooldown, true)
@@ -591,12 +603,25 @@ local function SprintUp()
     return AuraUp(SPRINT_RANKS)
 end
 
+-- The aura button's own flag. Spell aura reads are secret in combat, so this is what still
+-- tells the bottom-row Sprint icon to drop its cooldown number.
+local function SprintButtonUp()
+    local hints = ns.modules.Hints
+    local debuff = hints and hints.debuffs and hints.debuffs.sprint
+    local button = debuff and debuff.liveButton
+    return button and button.maoUp or false
+end
+
 local function ShowCooldownFace(cooldown, show)
     cooldown.__suppressNumbers = not show
     if not show then
         -- Hide the whole spell countdown. Its numbers ignore SetHideCountdownNumbers once a
-        -- duration object is running, so they stacked on the buff time.
+        -- duration object is running, so they stacked on the buff time. The bottom row also
+        -- keeps a second, smaller readout alive unless the frame is cleared and faded.
+        pcall(cooldown.Clear, cooldown)
+        pcall(cooldown.SetAlpha, cooldown, 0)
         pcall(cooldown.Hide, cooldown)
+        MuteCooldownText(cooldown, true)
         return
     end
     cooldown.__forcingShow = true
@@ -667,16 +692,17 @@ local function UpdateSpell(icon, entry, cfg)
     local buffUp = icon.coverBuff
         or (spellID == BLADE_FLURRY and (icon.bladeBuff or BladeFlurryUp() == true))
         or (EVASION[spellID] and (icon.evasionBuff or EvasionUp() == true))
-        or (SPRINT[spellID] and (icon.sprintBuff or SprintUp() == true))
+        or (SPRINT[spellID] and (icon.sprintBuff or SprintUp() == true or SprintButtonUp()))
     if buffUp then
+        -- One number only. Painting the spell cooldown here kept its countdown on top of the
+        -- buff time (Sprint, Evasion). The real cooldown is read again when the buff hides.
         cooldown.__suppressNumbers = true
-        if PaintSpellCooldown(cooldown, spellID) then
-            icon.onCooldown = true
-        end
+        icon.onCooldown = true
         ShowCooldownFace(cooldown, false)
         icon.texture:SetVertexColor(1, 1, 1)
         return false
     end
+    cooldown.__clearedForBuff = nil
     pcall(cooldown.SetReverse, cooldown, false)
     ShowCooldownFace(cooldown, true)
     local onCooldown = SpellOnCooldown(spellID)

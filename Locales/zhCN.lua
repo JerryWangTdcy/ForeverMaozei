@@ -267,12 +267,6 @@ ns.RegisterLocale("zhCN", {
     ["Warning colour (Rip / Rake)"] = "警示颜色（割裂 / 切割）",
 
     -- Cooldowns
-    ["BUFF TRACKER"] = "增益追踪",
-    ["Track buffs"] = "追踪增益",
-    ["A row above the skill icons. Venom, and weapon procs that leave a buff with a duration (Crusader, Felstriker). The icon is the one the game uses for that proc. Each icon is half a skill icon, with the seconds left in yellow in the middle. Unlock the HUD to drag the whole row. Procs with no duration, such as Fiery Weapon, stay hidden."] = "技能图标上方的一排。毒针，以及会留下持续时间的武器触发（十字军、恶魔之击）。图标用游戏里该次触发的图标。图标是技能图标的一半，正中是黄色剩余秒数。解锁 HUD 后可以拖动整排。没有持续时间的触发（例如烈焰武器）不会出现。",
-    ["MH"] = "主",
-    ["OH"] = "副",
-    ["Drag"] = "拖动",
     ["TOP ROW (ESSENTIAL)"] = "上排（核心）",
     ["BOTTOM ROW (UTILITY)"] = "下排（功能）",
     ["Show this row"] = "显示这一排",
