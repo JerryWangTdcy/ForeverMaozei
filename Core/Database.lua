@@ -132,6 +132,9 @@ ns.DEFAULTS = {
         smooth = true,
         whetstone = true, -- sharpening-stone icons on the outer top corner of each poison
         showVenom = true,
+        venomWidth = 0, -- 0 follows the HUD width
+        venomHeight = 18,
+        venomColor = { 0.35, 0.78, 0.2, 1 },
         venomDetached = false, -- dragging pins the bar to the screen
         venomX = 0, venomY = 0,
         poisonFlash = true, -- missing poison: the red edge pulses; off keeps it lit

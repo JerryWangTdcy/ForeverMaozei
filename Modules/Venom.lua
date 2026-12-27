@@ -42,19 +42,26 @@ end
 local Venom = ns.NewModule("Venom")
 local Style = ns.Style
 local holder = CreateFrame("Frame", nil, ns.hud)
-local container, builtWidth, builtGap
+local container, builtLook
 local pending = false
-local HEIGHT = 18
 -- 1329328 is the passive talent. Shank applies this six-second player aura.
 local VENOM_AURA, VENOM_ICON = 1310703, 135341
 
 Venom.iconID = VENOM_ICON
 
+local function Dimensions()
+    local db = ns.db
+    local width = db.primary.venomWidth
+    local height = ns.Clamp(db.primary.venomHeight, 10, 48)
+    -- Leave room for the icon, the name and the remaining time.
+    return math.max(height + db.hud.gap + 60, width > 0 and width or db.hud.width), height
+end
+
 local function Place()
     local db = ns.db
     local cfg = db.primary
     holder:ClearAllPoints()
-    holder:SetSize(db.hud.width, HEIGHT)
+    holder:SetSize(Dimensions())
     if cfg.venomDetached then
         -- Store offsets in UIParent units so changing the HUD scale keeps the same centre.
         local scale = UIParent:GetEffectiveScale() / holder:GetEffectiveScale()
@@ -90,9 +97,9 @@ local function UpdateHandle()
         handle:Hide()
         return
     end
-    local r, g, b = ns.AccentColor()
-    shade:SetColorTexture(r, g, b, 0.7)
-    caption:SetFont(ns.Media.TextFont(), 12, "OUTLINE")
+    local r, g, b, a = Style.Color(ns.db.primary.venomColor)
+    shade:SetColorTexture(r, g, b, math.max(0.3, a))
+    caption:SetFont(ns.Media.TextFont(), math.min(12, ns.db.primary.venomHeight - 2), "OUTLINE")
     caption:SetText(ns.L["Drag Venom"])
     handle:Show()
 end
@@ -144,7 +151,8 @@ handle:SetScript("OnHide", StopDrag)
 
 -- Bind the native aura timer just as Cat Litter does for Barkskin.
 local function InitButton(button)
-    button:SetSize(ns.db.hud.width, HEIGHT)
+    local width, height = Dimensions()
+    button:SetSize(width, height)
     button:EnableMouse(false)
     for _, region in ipairs({ button:GetRegions() }) do
         region:SetAlpha(0)
@@ -153,11 +161,11 @@ local function InitButton(button)
         child:SetAlpha(0)
     end
     local icon = CreateFrame("Frame", nil, button)
-    icon:SetSize(HEIGHT, HEIGHT)
+    icon:SetSize(height, height)
     icon:SetPoint("LEFT", button, "LEFT", 0, 0)
     Style.CreateIcon(icon)
     local body = CreateFrame("Frame", nil, button)
-    body:SetPoint("TOPLEFT", button, "TOPLEFT", HEIGHT + ns.db.hud.gap, 0)
+    body:SetPoint("TOPLEFT", button, "TOPLEFT", height + ns.db.hud.gap, 0)
     body:SetPoint("BOTTOMRIGHT", button, "BOTTOMRIGHT", 0, 0)
     Style.CreatePanel(body)
     local fill = CreateFrame("StatusBar", nil, body)
@@ -168,14 +176,17 @@ local function InitButton(button)
     overlay:SetFrameLevel(body:GetFrameLevel() + 4)
     local label = overlay:CreateFontString(nil, "OVERLAY")
     label:SetPoint("LEFT", body, "LEFT", 4, 0)
+    label:SetPoint("RIGHT", body, "RIGHT", -34, 0)
+    label:SetJustifyH("LEFT")
+    label:SetWordWrap(false)
     local timeText = overlay:CreateFontString(nil, "OVERLAY")
     timeText:SetPoint("RIGHT", body, "RIGHT", -4, 0)
     Style.ApplyIconLook(icon)
     local inset = Style.ApplyPanel(body)
     Style.Inset(fill, body, inset)
     fill:SetStatusBarTexture(ns.Media.BarTexture(ns.db.style.barTexture))
-    fill:SetStatusBarColor(0.35, 0.78, 0.2)
-    local size = math.max(7, math.min(ns.db.style.fontSize, HEIGHT - 3))
+    fill:SetStatusBarColor(Style.Color(ns.db.primary.venomColor))
+    local size = math.max(7, math.min(ns.db.style.fontSize, height - 3))
     Style.SetFont(label, size, true)
     Style.SetFont(timeText, size)
     icon.texture:SetTexture(VENOM_ICON)
@@ -194,6 +205,18 @@ local function InitButton(button)
     end
 end
 
+-- A slider or the colour picker can send a new value every frame. The drag
+-- handle previews the changes; rebuild the native container once on release.
+local waitingForRelease = false
+local function AfterRelease()
+    if IsMouseButtonDown("LeftButton") then
+        C_Timer.After(0.1, AfterRelease)
+        return
+    end
+    waitingForRelease = false
+    ns.Try("Venom appearance", Venom.Refresh, Venom)
+end
+
 function Venom:Refresh()
     holder:SetShown(ns.db.primary.showVenom ~= false)
     UpdateHandle()
@@ -208,7 +231,17 @@ function Venom:Refresh()
     end
     -- Custom aura buttons can only be styled during initialization.
     local db = ns.db
-    if container and (builtWidth ~= db.hud.width or builtGap ~= db.hud.gap) then
+    local width, height = Dimensions()
+    local r, g, b, a = Style.Color(db.primary.venomColor)
+    local look = table.concat({ width, height, db.hud.gap, r, g, b, a }, ":")
+    if container and builtLook ~= look then
+        if IsMouseButtonDown and IsMouseButtonDown("LeftButton") then
+            if not waitingForRelease then
+                waitingForRelease = true
+                C_Timer.After(0.1, AfterRelease)
+            end
+            return
+        end
         container:SetEnabled(false)
         container:Hide()
         container = nil
@@ -231,9 +264,9 @@ function Venom:Refresh()
     container:SetAuraGroupFilterString("main", "HELPFUL")
     container:SetAuraGroupCandidateFilters("main", { includeSpellIDs = { [VENOM_AURA] = true } })
     container:SetAuraGroupMaxFrameCount("main", 1)
-    container:SetAuraGroupLayout("main", { elementWidth = ns.db.hud.width, elementHeight = HEIGHT, elementSpacing = 0, lineSpacing = 0 })
+    container:SetAuraGroupLayout("main", { elementWidth = width, elementHeight = height, elementSpacing = 0, lineSpacing = 0 })
     container:SetEnabled(db.primary.showVenom ~= false)
-    builtWidth, builtGap = db.hud.width, db.hud.gap
+    builtLook = look
 end
 
 function Venom:OnEnable()

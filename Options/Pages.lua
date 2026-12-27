@@ -387,6 +387,9 @@ UI.RegisterPage("bars", function() return ns.L["Resource Bars"] end, function(pa
 
     page:Header(L["Venom"], "venom")
     page:Toggle(L["Show the Venom duration bar"], "primary.showVenom")
+    page:Slider(L["Width (0 = as wide as the HUD)"], "primary.venomWidth", 0, 600, 1, "%d")
+    page:Slider(L["Height"], "primary.venomHeight", 10, 48, 1, "%d")
+    page:Color(L["Fill colour"], "primary.venomColor", true)
     page:Toggle(L["Unlock Venom only"], {
         get = function() return ns.modules.Venom.unlocked or false end,
         set = ns.modules.Venom.SetUnlocked,

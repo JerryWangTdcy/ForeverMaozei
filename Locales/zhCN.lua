@@ -51,6 +51,7 @@ ns.RegisterLocale("zhCN", {
     ["Unlock Venom only"] = "仅解锁毒针",
     ["Drag Venom to pin it to the screen. Reset its position to follow the HUD again."] = "拖动毒针条后，位置固定在屏幕上。重置毒针位置可恢复跟随整组 HUD。",
     ["Venom position"] = "毒针位置",
+    ["Fill colour"] = "进度条颜色",
     ["Show the Venom duration bar"] = "显示毒针增益进度条",
     ["Weapon poisons"] = "双手毒药",
     ["Cast bar"] = "施法条",
