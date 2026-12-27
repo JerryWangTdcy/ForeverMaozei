@@ -1,5 +1,23 @@
 # Changelog
 
+## 1.1.0
+
+- 修复鬼魅攻击增益与技能冷却倒计时重叠的问题。绞喉或伏击消耗增益后，图标切回技能冷却。
+- 修复致残毒药仍在生效时，主副手毒药图标误显示为灰色的问题。
+- 新增毒针增益进度条，可独立拖动、调整尺寸、颜色和透明度。
+- CDM 支持按装备栏位或物品 ID 监控使用冷却和触发增益。十字军触发时在毒针上方显示倒计时，增益结束后隐藏。
+- 欢迎页新增交互式 HUD 示意图，点击图标或名称即可打开对应设置。
+
+### English
+
+- Ghostly Strike now switches from buff duration to cooldown when Garrote or Ambush consumes the effect, without overlapping countdowns.
+- Fixed the main-hand and off-hand icons turning grey while Crippling Poison was still active.
+- Added a Venom duration bar with independent positioning, size, colour and opacity controls.
+- Track item cooldowns and player buffs by equipment slot or item ID. Crusader timers appear above Venom only while Holy Strength is active.
+- Click a part of the HUD diagram on the Welcome page to open its settings.
+
+# Upstream changelog
+
 ## 1.7.12
 
 - Every file of the addon now starts with its licence (GPL version 2), the author's name and the
