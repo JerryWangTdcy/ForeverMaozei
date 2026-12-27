@@ -387,6 +387,19 @@ UI.RegisterPage("bars", function() return ns.L["Resource Bars"] end, function(pa
 
     page:Header(L["Venom"], "venom")
     page:Toggle(L["Show the Venom duration bar"], "primary.showVenom")
+    page:Toggle(L["Unlock Venom only"], {
+        get = function() return ns.modules.Venom.unlocked or false end,
+        set = ns.modules.Venom.SetUnlocked,
+    })
+    page:Note(L["Drag Venom to pin it to the screen. Reset its position to follow the HUD again."])
+    page:Slider(L["Horizontal offset"], "primary.venomX", -2000, 2000, 1, "%d")
+    page:Slider(L["Vertical offset"], "primary.venomY", -1200, 1200, 1, "%d")
+    page:Button(L["Venom position"], L["Reset"], function()
+        UI.Set("primary.venomDetached", false)
+        UI.Set("primary.venomX", 0)
+        UI.Set("primary.venomY", 0)
+        UI.SyncCurrent()
+    end)
 
     page:Header(L["POISONS"], "poisons")
     page:Toggle(L["Flash when a poison is missing"], "primary.poisonFlash",

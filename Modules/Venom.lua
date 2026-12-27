@@ -52,14 +52,95 @@ Venom.iconID = VENOM_ICON
 
 local function Place()
     local db = ns.db
+    local cfg = db.primary
+    holder:ClearAllPoints()
+    holder:SetSize(db.hud.width, HEIGHT)
+    if cfg.venomDetached then
+        -- Store offsets in UIParent units so changing the HUD scale keeps the same centre.
+        local scale = UIParent:GetEffectiveScale() / holder:GetEffectiveScale()
+        holder:SetPoint("CENTER", UIParent, "CENTER", cfg.venomX * scale, cfg.venomY * scale)
+        return
+    end
     local offset = (ns.modules.Layout.top or 20) + db.hud.gap + 2
     if db.castbar.enabled and db.castbar.position == "above" then
         offset = offset + math.max(6, db.castbar.height) + db.hud.gap + 2
     end
-    holder:ClearAllPoints()
-    holder:SetPoint("BOTTOM", ns.hud, "CENTER", 0, offset)
-    holder:SetSize(db.hud.width, HEIGHT)
+    holder:SetPoint("BOTTOM", ns.hud, "CENTER", cfg.venomX or 0, offset + (cfg.venomY or 0))
 end
+
+-- The aura button disappears between procs. Drag its holder through a separate
+-- handle so the bar can be placed even with no buff on the player.
+local handle = CreateFrame("Frame", nil, holder)
+handle:SetAllPoints(holder)
+handle:SetFrameStrata("DIALOG")
+handle:EnableMouse(true)
+handle:RegisterForDrag("LeftButton")
+handle:Hide()
+local shade = handle:CreateTexture(nil, "BACKGROUND")
+shade:SetAllPoints(handle)
+local caption = handle:CreateFontString(nil, "OVERLAY")
+caption:SetPoint("CENTER", handle, "CENTER", 0, 0)
+
+local function CanDrag()
+    return (ns.unlocked or Venom.unlocked) and not ns.InCombat()
+end
+
+local function UpdateHandle()
+    if not CanDrag() then
+        handle:Hide()
+        return
+    end
+    local r, g, b = ns.AccentColor()
+    shade:SetColorTexture(r, g, b, 0.7)
+    caption:SetFont(ns.Media.TextFont(), 12, "OUTLINE")
+    caption:SetText(ns.L["Drag Venom"])
+    handle:Show()
+end
+
+function Venom.SetUnlocked(on)
+    Venom.unlocked = on and not ns.InCombat()
+    ns.modules.Hud.UpdateVisibility()
+    UpdateHandle()
+    ns.UI.SyncCurrent()
+end
+
+local function StopDrag()
+    if not handle:GetScript("OnUpdate") then
+        return
+    end
+    handle:SetScript("OnUpdate", nil)
+    ns.MarkEdited("primary")
+    ns.UI.SyncCurrent()
+end
+
+handle:SetScript("OnDragStart", function()
+    if not CanDrag() then
+        return
+    end
+    local cfg = ns.db.primary
+    local centerX, centerY = holder:GetCenter()
+    local screenX, screenY = UIParent:GetCenter()
+    if not (centerX and centerY and screenX and screenY) then
+        return
+    end
+    local scale = UIParent:GetEffectiveScale()
+    local ratio = holder:GetEffectiveScale() / scale
+    local x, y = centerX * ratio - screenX, centerY * ratio - screenY
+    local startX, startY = GetCursorPosition()
+    handle:SetScript("OnUpdate", function()
+        if not CanDrag() or cfg ~= ns.db.primary then
+            StopDrag()
+            return
+        end
+        local mouseX, mouseY = GetCursorPosition()
+        cfg.venomDetached = true
+        cfg.venomX = ns.Clamp(ns.Round(x + (mouseX - startX) / scale), -2000, 2000)
+        cfg.venomY = ns.Clamp(ns.Round(y + (mouseY - startY) / scale), -1200, 1200)
+        Place()
+    end)
+end)
+handle:SetScript("OnDragStop", StopDrag)
+handle:SetScript("OnHide", StopDrag)
 
 -- Bind the native aura timer just as Cat Litter does for Barkskin.
 local function InitButton(button)
@@ -115,6 +196,7 @@ end
 
 function Venom:Refresh()
     holder:SetShown(ns.db.primary.showVenom ~= false)
+    UpdateHandle()
     pending = ns.InCombat()
     if pending then
         return
@@ -155,6 +237,13 @@ function Venom:Refresh()
 end
 
 function Venom:OnEnable()
+    ns.Listen("UNLOCK_CHANGED", function()
+        Venom.SetUnlocked(false)
+    end)
+    ns.On("PLAYER_REGEN_DISABLED", function()
+        Venom.unlocked = false
+        handle:Hide()
+    end)
     ns.Listen("LAYOUT_APPLIED", function()
         if ns.InCombat() then
             pending = true
@@ -163,6 +252,7 @@ function Venom:OnEnable()
         end
     end)
     ns.On("PLAYER_REGEN_ENABLED", function()
+        UpdateHandle()
         if pending then
             Venom:Refresh()
         end

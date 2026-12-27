@@ -76,7 +76,7 @@ local function ShouldShow()
     if not ns.isRogue or not db.enabled then
         return false
     end
-    if ns.unlocked or ns.Forms.IsPreview() then
+    if ns.unlocked or (ns.modules.Venom and ns.modules.Venom.unlocked) or ns.Forms.IsPreview() then
         return true
     end
     if db.hud.hideMounted and IsMounted and IsMounted() then
@@ -114,7 +114,7 @@ local function UpdateVisibility(event)
     if show then
         local db = ns.db.hud
         local alpha = PlayerInCombat() and db.alphaCombat or db.alphaIdle
-        if ns.unlocked or ns.Forms.IsPreview() then
+        if ns.unlocked or (ns.modules.Venom and ns.modules.Venom.unlocked) or ns.Forms.IsPreview() then
             alpha = 1
         end
         root:SetAlpha(alpha)
