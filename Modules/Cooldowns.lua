@@ -39,7 +39,7 @@
 -- Sources per row (db.cdTop.source / db.cdBottom.source):
 --   native  the game's Cooldown Manager: Essential -> top, Utility -> bottom (NativeCDM.lua),
 --           minus `hidden`, plus `extra`
---   custom  the row's own `list` (spell IDs, "slot:13", "item:1234")
+--   custom  the row's own list (spell IDs, slot:13, item:1234, proc:slot:16:20007)
 --   auto    native when it can be read, otherwise the built-in druid catalogue (Spells.lua)
 --
 -- Combat rules: cooldown timings are secret, so they reach the Cooldown widget as duration
@@ -100,6 +100,33 @@ function CD.ActiveSource(rowKey)
     return "catalogue"
 end
 
+-- A proc's source supplies the idle picture. Only the player's actual aura
+-- drives the timer: a weapon's cooldown cannot tell which enchant fired.
+CD.CRUSADER = 20007
+
+function CD.EntryKey(entry)
+    if entry.kind == "spell" then
+        return entry.id
+    end
+    local key = entry.kind .. ":" .. entry.id
+    return entry.buff and ("proc:" .. key .. ":" .. entry.buff) or key
+end
+
+local function ItemEntry(value)
+    local source, aura = value:match("^proc:([a-z]+:%d+):(%d+)$")
+    local kind, digits = (source or value):match("^(%a+):(%d+)$")
+    local id = tonumber(digits)
+    if (kind ~= "slot" and kind ~= "item") or not id or id < 1 or id > 2147483647
+        or (kind == "slot" and id > 19) then
+        return nil
+    end
+    local buff = tonumber(aura)
+    if buff and (buff < 1 or buff > 2147483647) then
+        return nil
+    end
+    return { kind = kind, id = id, buff = buff }
+end
+
 local function BuildEntries(rowKey)
     local cfg = ns.db[rowKey]
     local preview = ns.Forms.IsPreview()
@@ -144,19 +171,12 @@ local function BuildEntries(rowKey)
                 end
             end
         elseif type(value) == "string" then
-            -- Parenthesised: a failed match must reach tonumber as one nil, not as no argument.
-            local slot = tonumber((value:match("^slot:(%d+)$")))
-            local item = tonumber((value:match("^item:(%d+)$")))
-            if slot then
-                entry = { kind = "slot", id = slot }
-            elseif item then
-                entry = { kind = "item", id = item }
-            end
+            entry = ItemEntry(value)
         end
         if entry then
             -- Ranks of one spell share a name (Sprint). Keep a single icon, or each rank
             -- draws its own cooldown on top of the buff time.
-            local key = entry.kind .. entry.id
+            local key = CD.EntryKey(entry)
             if entry.kind == "spell" then
                 local name = S.Name(entry.id)
                 if name then
@@ -551,7 +571,12 @@ local function EntryTexture(entry)
         return GetInventoryItemTexture and GetInventoryItemTexture("player", entry.id)
     elseif entry.kind == "item" then
         if C_Item and C_Item.GetItemIconByID then
-            return C_Item.GetItemIconByID(entry.id)
+            local ok, texture = pcall(C_Item.GetItemIconByID, entry.id)
+            if ok and not ns.IsSecret(texture) then
+                return texture
+            end
+        elseif GetItemIcon then
+            return GetItemIcon(entry.id)
         end
     end
     return nil
@@ -627,6 +652,41 @@ local function AuraUp(spellIDs)
     return false
 end
 
+-- Ghostly Strike has one countdown face. The next Garrote or Ambush ends
+-- the seven-second opening even when the client still reports the dodge aura.
+local GHOSTLY_STRIKE = 14278
+local OPENING_SECONDS = 7
+local ghostlyStart, ghostlyConsumed
+local ghostlyConsumers = {}
+for _, ranks in ipairs({ ns.GameData.ranks.Pounce, ns.GameData.ranks.InsectSwarm }) do
+    for _, id in ipairs(ranks) do
+        ghostlyConsumers[id] = true
+    end
+end
+
+local function GhostlyTimer(cooldown)
+    if ghostlyConsumed then
+        return false
+    end
+    if C_UnitAuras and C_UnitAuras.GetPlayerAuraBySpellID then
+        local ok, aura = pcall(C_UnitAuras.GetPlayerAuraBySpellID, GHOSTLY_STRIKE)
+        if ok and not ns.IsSecret(aura) and type(aura) == "table" then
+            local expires = ns.PlainNumber(aura.expirationTime)
+            local length = ns.PlainNumber(aura.duration)
+            if expires and length and length > 0 and expires > GetTime() then
+                cooldown:SetCooldown(expires - length, length)
+                return true
+            end
+        end
+    end
+    -- In combat the aura's times can be secret. Use the successful cast as the clock.
+    if ghostlyStart and GetTime() < ghostlyStart + OPENING_SECONDS then
+        cooldown:SetCooldown(ghostlyStart, OPENING_SECONDS)
+        return true
+    end
+    return false
+end
+
 local function BladeFlurryUp()
     return AuraUp({ BLADE_FLURRY })
 end
@@ -672,6 +732,13 @@ local function ShowCooldownFace(cooldown, show)
 end
 
 -- Is the spell on a real cooldown (not just the global cooldown)? Plain boolean, or nil.
+-- isOnGCD is only right while SPELL_UPDATE_COOLDOWN is being answered (Blizzard's docs; a frame
+-- later a real cooldown can read as the global one, which cleared its countdown). So what it says
+-- is kept from the event, for every spell asked about, and used until the next one. isActive has
+-- no such limit and is always read fresh. A spell not seen yet is read once, wherever that is.
+local inEvent = false
+local realCooldown = {} -- [spellID] = boolean, as of the last event
+
 local function SpellOnCooldown(spellID)
     if not (C_Spell and C_Spell.GetSpellCooldown) then
         return nil
@@ -684,7 +751,7 @@ local function SpellOnCooldown(spellID)
     if not ns.IsSecret(enabled) and enabled == false then
         return true
     end
-    if ns.IsSecret(active) or ns.IsSecret(onGCD) then
+    if ns.IsSecret(active) then
         return nil
     end
     if active == nil then
@@ -695,9 +762,24 @@ local function SpellOnCooldown(spellID)
         end
         return nil
     end
-    return active and onGCD ~= true or false
+    if inEvent or realCooldown[spellID] == nil then
+        if ns.IsSecret(onGCD) then
+            return nil
+        end
+        realCooldown[spellID] = active and onGCD ~= true or false
+    end
+    return active and realCooldown[spellID] or false
 end
 CD.SpellOnCooldown = SpellOnCooldown
+
+-- Registered as the file loads, so it runs before every module's own handler of the event.
+ns.On("SPELL_UPDATE_COOLDOWN", function()
+    inEvent = true
+    for spellID in pairs(realCooldown) do
+        SpellOnCooldown(spellID) -- only assigns keys that are there: safe inside pairs
+    end
+    inEvent = false
+end)
 
 local function PaintSpellCooldown(cooldown, spellID)
     local shown = false
@@ -742,6 +824,12 @@ local function UpdateSpell(icon, entry, cfg)
     pcall(cooldown.SetReverse, cooldown, false)
     ShowCooldownFace(cooldown, true)
     local onCooldown = SpellOnCooldown(spellID)
+    if spellID == GHOSTLY_STRIKE and GhostlyTimer(cooldown) then
+        pcall(cooldown.SetReverse, cooldown, true)
+        icon.onCooldown = true
+        icon.texture:SetVertexColor(1, 1, 1)
+        return false
+    end
     if onCooldown == nil then
         onCooldown = icon.onCooldown or false
     end
@@ -770,6 +858,168 @@ local function UpdateSpell(icon, entry, cfg)
     return onCooldown
 end
 
+-- One fixed cell per tracked buff. The native aura group owns visibility and
+-- timing, including restricted combat data. Two Crusader procs can occupy the
+-- same cell: each has its own line, with no claim as to which hand triggered it.
+local function InitProcButton(button, holder, size, dual)
+    local height = dual and size / 2 or size
+    button:SetSize(size, height)
+    button:EnableMouse(false)
+    for _, region in ipairs({ button:GetRegions() }) do
+        region:SetAlpha(0)
+    end
+    for _, child in ipairs({ button:GetChildren() }) do
+        child:SetAlpha(0)
+    end
+    local face = CreateFrame("Frame", nil, button)
+    face:SetAllPoints(holder)
+    Style.CreateIcon(face)
+    local cfg = ns.db.icons
+    if dual and button.SetDurationText then
+        -- Both buttons paint the same aura in the same cell. The flow layout
+        -- positions their text, so a second proc can never obscure the first.
+        local overlay = CreateFrame("Frame", nil, button)
+        overlay:SetAllPoints(button)
+        overlay:SetFrameLevel(button:GetFrameLevel() + 6)
+        local remaining = overlay:CreateFontString(nil, "OVERLAY")
+        remaining:SetPoint("CENTER", overlay, "CENTER", 0, 0)
+        Style.SetFont(remaining, math.max(7, math.floor(height * 0.8)))
+        remaining:SetShadowOffset(1, -1)
+        if cfg.showNumbers then
+            button:SetDurationText(remaining)
+        end
+    else
+        local cooldown = CreateFrame("Cooldown", nil, face, "CooldownFrameTemplate")
+        face.cooldown = cooldown
+        cooldown:SetDrawEdge(false)
+        cooldown:SetReverse(true)
+        cooldown:SetHideCountdownNumbers(not cfg.showNumbers)
+        cooldown:SetDrawSwipe(cfg.showSwipe)
+        Style.ApplyTenths(cooldown)
+        button:SetDurationCooldown(cooldown)
+    end
+    Style.ApplyIconLook(face)
+    button:SetIcon(face.texture)
+    if button.SetApplicationCount and ns.db.hints.showStacks then
+        local count = face:CreateFontString(nil, "OVERLAY")
+        Style.SetFont(count, math.max(8, math.floor(size * 0.35)))
+        count:SetPoint("BOTTOMRIGHT", face, "BOTTOMRIGHT", -1, 2)
+        button:SetApplicationCount(count, {})
+    end
+end
+
+local function BindProc(icon, entry, size)
+    local buff = entry and entry.buff
+    local cfg = ns.db.icons
+    local dual = buff == CD.CRUSADER
+    local signature = buff and table.concat({
+        size, tostring(dual), cfg.shape, tostring(ns.db.hints.showStacks),
+        tostring(cfg.showSwipe), tostring(cfg.showNumbers), cfg.tenthsBelow or 0,
+    }, ":")
+    if icon.procGroup and icon.procLook ~= signature then
+        icon.procGroup:SetEnabled(false)
+        icon.procGroup:Hide()
+        icon.procGroup = nil
+    end
+    if not buff then
+        icon.procID, icon.procLook = nil, nil
+        return
+    end
+    if not icon.procGroup then
+        if not (C_XMLUtil and C_XMLUtil.GetTemplateInfo and C_XMLUtil.GetTemplateInfo("CustomAuraContainerTemplate")) then
+            ns.lastError = "CDM: CustomAuraContainerTemplate unavailable"
+            return
+        end
+        -- Row cells can be transparent when idle. Keep their aura overlay on
+        -- the row itself so it inherits the HUD opacity, not the idle alpha.
+        local group = CreateFrame("AuraContainer", nil, icon.procParent or icon, "CustomAuraContainerTemplate")
+        group:SetPoint("TOPLEFT", icon, "TOPLEFT", 0, 0)
+        group:AddAuraGroup("proc", "HELPFUL", {
+            sortMethod = AuraContainerSortMethod and AuraContainerSortMethod.Default,
+            sortDirection = AuraContainerSortDirection and AuraContainerSortDirection.Normal,
+            initializeFrame = ns.Guard("CDM proc icon", function(button)
+                InitProcButton(button, icon, size, dual)
+            end),
+        })
+        if group.SetFlowLayoutAxis and AnchorUtil.FlowLayoutAxis then
+            group:SetFlowLayoutAxis(AnchorUtil.FlowLayoutAxis.Vertical)
+        end
+        group:SetFlowLayoutAnchorPoint("TOPLEFT")
+        group:SetFlowLayoutGrowthDirection(AnchorUtil.FlowDirection.Right, AnchorUtil.FlowDirection.Down)
+        group:SetUnit("player")
+        group:SetAuraGroupFilterString("proc", "HELPFUL")
+        group:SetAuraGroupCandidateFilters("proc", { includeSpellIDs = { [buff] = true } })
+        group:SetAuraGroupMaxFrameCount("proc", dual and 2 or 1)
+        group:SetAuraGroupLayout("proc", { elementWidth = size, elementHeight = dual and size / 2 or size,
+            elementSpacing = 0, lineSpacing = 0 })
+        group:SetEnabled(true)
+        icon.procGroup, icon.procLook = group, signature
+    elseif icon.procID ~= buff then
+        icon.procGroup:SetAuraGroupCandidateFilters("proc", { includeSpellIDs = { [buff] = true } })
+    end
+    icon.procID = buff
+    icon.procGroup:Show()
+end
+
+-- This dedicated buff position works even with empty native lists, both
+-- cooldown rows disabled, or no Venom aura. The holder follows Venom's mover.
+local procPending = false
+local crusader
+
+local function RefreshCrusader()
+    local cfg = ns.db.primary
+    local venom = ns.modules.Venom
+    if ns.InCombat() then
+        procPending = true
+        return
+    end
+    if cfg.showCrusader == false or not venom or not venom.holder then
+        if crusader then
+            crusader:Hide()
+        end
+        return
+    end
+    if not crusader then
+        crusader = CreateFrame("Frame", nil, ns.hud)
+    end
+    local size = ns.db.cdTop.size
+    crusader:ClearAllPoints()
+    crusader:SetPoint("BOTTOM", venom.holder, "TOP", 0, ns.db.hud.gap + 2)
+    crusader:SetSize(size, size)
+    -- Transparent anchor only. Native buttons draw the icon and border while
+    -- the player has Holy Strength, including when its state is secret.
+    crusader:Show()
+    ns.Try("Crusader aura", BindProc, crusader, { buff = CD.CRUSADER }, size)
+end
+
+-- Report configuration only. Reading a native aura button's visibility during
+-- combat can itself be restricted.
+function CD.CrusaderStatus()
+    if ns.db.primary.showCrusader == false then
+        return ns.L["Disabled"]
+    end
+    if not crusader or not crusader.procGroup then
+        return ns.L["Waiting for aura setup"]
+    end
+    return ns.L["Watching for Holy Strength"]
+end
+
+local function RefreshItemTextures(_, itemID, success)
+    if ns.IsSecret(itemID) or ns.IsSecret(success) or not success then
+        return
+    end
+    for _, row in pairs(rows) do
+        for index, entry in ipairs(row.entries) do
+            if entry.kind == "item" and not entry.buff and entry.id == itemID then
+                local texture = EntryTexture(entry)
+                if texture then
+                    row.icons[index].texture:SetTexture(texture)
+                end
+            end
+        end
+    end
+end
+
 local function UpdateItem(icon, entry)
     local start, duration, enable
     if entry.kind == "slot" then
@@ -778,10 +1028,13 @@ local function UpdateItem(icon, entry)
         end
     elseif C_Container and C_Container.GetItemCooldown then
         start, duration, enable = C_Container.GetItemCooldown(entry.id)
+    elseif GetItemCooldown then
+        start, duration, enable = GetItemCooldown(entry.id)
     end
     start, duration = ns.PlainNumber(start), ns.PlainNumber(duration)
     -- Items share a ~1.5 s lockout on use; only longer durations are real cooldowns.
-    local onCooldown = start ~= nil and duration ~= nil and duration > 1.5 and enable ~= 0
+    local onCooldown = start ~= nil and duration ~= nil and duration > 1.5
+        and not ns.IsSecret(enable) and enable ~= 0 and enable ~= false
     if onCooldown then
         icon.cooldown:SetCooldown(start, duration)
     else
@@ -794,6 +1047,13 @@ end
 
 local function UpdateIcon(icon, entry, cfg)
     local onCooldown
+    if entry.buff then
+        -- No item, border or question mark should be visible between procs.
+        icon:SetAlpha(0)
+        icon.onCooldown = nil
+        ApplyReagent(icon, entry)
+        return
+    end
     if ns.Forms.IsPreview() then
         onCooldown = icon.sampleCooldown and true or false
         icon.texture:SetVertexColor(1, 1, 1)
@@ -893,8 +1153,12 @@ local function BuildRow(rowKey)
         end
         Style.ApplyIconLook(icon)
         Style.ApplyShadow(icon)
-        icon.texture:SetTexture(EntryTexture(entry) or "Interface\\Icons\\INV_Misc_QuestionMark")
+        local texture = not entry.buff and EntryTexture(entry)
+        icon.texture:SetTexture(texture or "Interface\\Icons\\INV_Misc_QuestionMark")
         Style.CropIcon(icon.texture)
+        if entry.kind ~= "spell" and icon.cooldown.__suppressNumbers then
+            ShowCooldownFace(icon.cooldown, true)
+        end
         if icon.cooldown.SetHideCountdownNumbers then
             icon.cooldown:SetHideCountdownNumbers(not ns.db.icons.showNumbers)
         end
@@ -905,16 +1169,35 @@ local function BuildRow(rowKey)
             icon.cooldown:SetDrawSwipe(ns.db.icons.showSwipe)
         end
         icon.onCooldown = nil
-        -- Preview: every third icon shows a sample cooldown.
-        icon.sampleCooldown = preview and (index % 3 == 2)
+        if entry.buff or icon.procGroup then
+            icon.procParent = holder
+            if ns.InCombat() then
+                procPending = true
+                if icon.procGroup then
+                    icon.procGroup:SetShown(entry.buff == icon.procID)
+                end
+            else
+                ns.Try("CDM buff tracker", BindProc, icon, entry, size)
+            end
+        end
+        -- Never put a sample cooldown on top of a live buff.
+        icon.sampleCooldown = preview and not entry.buff and (index % 3 == 2)
         if icon.sampleCooldown then
             icon.cooldown:SetCooldown(GetTime() - 4, 20)
-        elseif preview then
+        elseif preview or entry.buff then
             icon.cooldown:Clear()
         end
         icon:Show()
     end
     for index = count + 1, #row.icons do
+        if row.icons[index].procGroup then
+            if ns.InCombat() then
+                procPending = true
+                row.icons[index].procGroup:Hide()
+            else
+                BindProc(row.icons[index], nil)
+            end
+        end
         row.icons[index]:Hide()
     end
     UpdateRow(rowKey)
@@ -970,6 +1253,7 @@ local function BuildAll()
     end
     ArmRange(wanted)
     ApplyKeybinds()
+    RefreshCrusader()
     ns.Fire("ROWS_BUILT")
 end
 
@@ -994,7 +1278,7 @@ end
 -- Queued work uses two functions created once: nothing is allocated per event.
 local rebuildQueued, updateQueued = false, false
 
-local function RunRebuild()
+local RunRebuild = ns.Guard("cooldown rows", function()
     rebuildQueued = false
     if not ns.ready then
         return
@@ -1004,7 +1288,7 @@ local function RunRebuild()
     if top ~= RowHeight("cdTop") or bottom ~= RowHeight("cdBottom") then
         ns.Fire("LAYOUT_DIRTY")
     end
-end
+end)
 
 local function QueueRebuild()
     if rebuildQueued then
@@ -1015,10 +1299,10 @@ local function QueueRebuild()
 end
 CD.QueueRebuild = QueueRebuild
 
-local function RunUpdate()
+local RunUpdate = ns.Guard("cooldown rows", function()
     updateQueued = false
     UpdateAll()
-end
+end)
 
 -- SPELL_UPDATE_COOLDOWN fires 10-17 times a second in combat: mark dirty, update once a frame.
 local function QueueUpdate()
@@ -1041,7 +1325,32 @@ for rowKey in pairs(ROWS) do
 end
 CD.rows = rows
 
+local function OnGhostlyCast(_, unit, _, spellID)
+    if unit ~= "player" or ns.IsSecret(spellID) then
+        return
+    end
+    if spellID == GHOSTLY_STRIKE then
+        local started = GetTime()
+        ghostlyStart, ghostlyConsumed = started, false
+        C_Timer.After(OPENING_SECONDS, function()
+            if ghostlyStart == started then
+                ghostlyStart, ghostlyConsumed = nil, true
+                UpdateAll()
+            end
+        end)
+    elseif ghostlyConsumers[spellID] and not ghostlyConsumed then
+        ghostlyStart, ghostlyConsumed = nil, true
+    else
+        return
+    end
+    UpdateAll()
+end
+
 function CD:OnEnable()
+    ns.OnUnit("UNIT_SPELLCAST_SUCCEEDED", OnGhostlyCast)
+    ns.On("PLAYER_ENTERING_WORLD", function()
+        ghostlyStart, ghostlyConsumed = nil, nil
+    end)
     for rowKey, row in pairs(rows) do
         ns.RegisterBlock(rowKey, row.holder, function()
             return RowHeight(rowKey)
@@ -1053,8 +1362,15 @@ function CD:OnEnable()
     }) do
         ns.On(event, QueueUpdate)
     end
+    ns.On("PLAYER_REGEN_ENABLED", function()
+        if procPending then
+            procPending = false
+            QueueRebuild()
+        end
+    end)
     ns.On("SPELLS_CHANGED", QueueRebuild)
     ns.On("PLAYER_EQUIPMENT_CHANGED", QueueRebuild)
+    ns.On("GET_ITEM_INFO_RECEIVED", RefreshItemTextures)
     for _, event in ipairs({ "UPDATE_BINDINGS", "ACTIONBAR_SLOT_CHANGED", "UPDATE_BONUS_ACTIONBAR", "ACTIONBAR_PAGE_CHANGED" }) do
         ns.On(event, QueueKeybinds)
     end

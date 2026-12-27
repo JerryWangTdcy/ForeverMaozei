@@ -50,6 +50,8 @@ local function Status()
     ns.Print(L["Game's Cooldown Manager readable:"], tostring(native.Available()),
         "·", L["top row source:"], tostring((ns.modules.Cooldowns.ActiveSource("cdTop"))),
         "·", L["bottom row source:"], tostring((ns.modules.Cooldowns.ActiveSource("cdBottom"))))
+    local cd = ns.modules.Cooldowns
+    ns.Print(L["Crusader (Holy Strength)"], cd.CRUSADER, cd.CrusaderStatus())
     ns.Print("EllesmereUI:", tostring(eui.loaded), "· CDM:", tostring(eui.cooldownManager),
         "· Resource Bars:", tostring(eui.resourceBars), "· plugin:", tostring(eui.plugin), "· unlock:", tostring(eui.unlock))
     ns.Print(L["Step curves available:"], tostring(ns.CAN_CURVE), "·", L["restricted now:"], tostring(ns.Restricted()))

@@ -674,8 +674,6 @@ local debuffs = {
         on = function() return true end, window = function() return H().rakeWindow end, coverCooldown = true },
     feint = { form = "cat", ranks = { 1966, 6768, 8637, 11303, 25302, 27448, 48658, 48659 }, icons = { 1966 }, unit = "player", filter = "HELPFUL",
         on = function() return true end, window = function() return H().rakeWindow end, coverCooldown = true },
-    ghostly = { form = "cat", ranks = { 14278 }, icons = { 14278 }, unit = "player", filter = "HELPFUL",
-        on = function() return true end, window = function() return H().rakeWindow end, coverCooldown = true },
     -- Evasion, drawn like Blade Flurry. The spell cooldown underneath stays hidden until this
     -- duration ends (Cooldowns.lua reads icon.evasionBuff).
     evasion = { form = "cat", ranks = { 5277, 26669 }, icons = { 5277 }, unit = "player", filter = "HELPFUL",

@@ -78,7 +78,7 @@ local function UpdateScrollBar()
     thumb:Show()
 end
 
-local function ShowPage(entry)
+local function ShowPage(entry, section)
     UI.CloseMenu()
     if current and current.page then
         current.page.frame:Hide()
@@ -93,7 +93,8 @@ local function ShowPage(entry)
     entry.page.frame:Show()
     entry.page:Sync()
     content:SetHeight(entry.page.frame:GetHeight())
-    scroll.offset = 0
+    local sections = entry.page.sections
+    scroll.offset = sections and sections[section] or 0
     UpdateScrollBar()
     local r, g, b = UI.Accent()
     for _, button in ipairs(navButtons) do
@@ -125,10 +126,10 @@ function UI.RebuildPage(key)
     end
 end
 
-function UI.ShowPageByKey(key)
+function UI.ShowPageByKey(key, section)
     for _, entry in ipairs(pages) do
         if entry.key == key then
-            ShowPage(entry)
+            ShowPage(entry, section)
             return
         end
     end

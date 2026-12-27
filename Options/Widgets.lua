@@ -630,7 +630,11 @@ function Page:Label(row, text, tip)
     return label
 end
 
-function Page:Header(text)
+function Page:Header(text, section)
+    if section then
+        self.sections = self.sections or {}
+        self.sections[section] = self.y
+    end
     self.y = self.y + (self.rows > 0 and 10 or 0)
     local row = CreateFrame("Frame", nil, self.frame)
     row:SetPoint("TOPLEFT", self.frame, "TOPLEFT", 0, -self.y)

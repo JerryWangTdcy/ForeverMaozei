@@ -64,7 +64,7 @@ local function Row(size, perRow, offForm)
         perRow = perRow, -- bottom row only: the top row is always one line
         align = "CENTER", -- LEFT | CENTER | RIGHT
         offForm = offForm, -- show | dim | hide: abilities the current form cannot cast
-        list = {}, -- custom mode: spell IDs, "slot:13", "item:1234"
+        list = {}, -- spell IDs, slot:13, item:1234, proc:slot:16:20007
         extra = {}, -- native mode: entries appended after the game's
         hidden = {}, -- native mode: [spellID] = true to leave out
         x = 0, -- moved from its place in the stack (player request, 2026-11-24); the room stays
@@ -131,6 +131,13 @@ ns.DEFAULTS = {
         spark = true,
         smooth = true,
         whetstone = true, -- sharpening-stone icons on the outer top corner of each poison
+        showCrusader = true,
+        showVenom = true,
+        venomWidth = 0, -- 0 follows the HUD width
+        venomHeight = 18,
+        venomColor = { 0.35, 0.78, 0.2, 1 },
+        venomDetached = false, -- dragging pins the bar to the screen
+        venomX = 0, venomY = 0,
         poisonFlash = true, -- missing poison: the red edge pulses; off keeps it lit
     },
     -- The thin row under the main bar. Its height is the same in every form; what it holds is
