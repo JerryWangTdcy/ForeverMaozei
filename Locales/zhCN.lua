@@ -44,6 +44,12 @@ ns.RegisterLocale("zhCN", {
     -- Window, navigation
     ["Miao Litter"] = "毛贼",
     ["Druid HUD for WoW Forever  ·  v%s"] = "无限服潜行者全天赋监控  ·  v%s",
+    ["Quick settings"] = "快捷设置",
+    ["Hover over the diagram or a label to highlight it. Click to open its settings. Dimmed parts are off."] = "悬停在示意图或右侧名称上，查看对应位置。点击可直接打开设置。灰暗的部分表示已关闭。",
+    ["Venom"] = "毒针",
+    ["Show the Venom duration bar"] = "显示毒针增益进度条",
+    ["Weapon poisons"] = "双手毒药",
+    ["Cast bar"] = "施法条",
     ["General"] = "常规",
     ["Appearance"] = "外观",
     ["Resource Bars"] = "资源条",

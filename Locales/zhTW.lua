@@ -42,6 +42,16 @@ end
 
 ns.RegisterLocale("zhTW", {
     ["Miao Litter"] = "毛賊",
+    ["Quick settings"] = "快捷設定",
+    ["Hover over the diagram or a label to highlight it. Click to open its settings. Dimmed parts are off."] = "將滑鼠移到示意圖或右側名稱上，查看對應位置。點擊可直接開啟設定。較暗的部分表示已關閉。",
+    ["Venom"] = "毒針",
+    ["Show the Venom duration bar"] = "顯示毒針增益進度條",
+    ["Weapon poisons"] = "雙手毒藥",
+    ["Cast bar"] = "施法條",
+    ["Combo points"] = "連擊點",
+    ["Energy"] = "能量",
+    ["Swing timer"] = "平砍計時",
+    ["Health bar"] = "生命值條",
     ["General"] = "一般",
     ["Appearance"] = "外觀",
     ["Resource Bars"] = "資源條",

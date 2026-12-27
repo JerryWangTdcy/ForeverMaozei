@@ -74,11 +74,189 @@ local function Reload()
 end
 
 ---------------------------------------------------------------------------------------------------
--- Welcome: what Miao Litter is and where to start, in its own voice (cosy, a little playful).
+local MAP_ICON = {
+    { 0.76, 0.37, 0.16 }, { 0.47, 0.24, 0.62 }, { 0.24, 0.51, 0.36 },
+    { 0.64, 0.24, 0.24 }, { 0.27, 0.44, 0.65 }, { 0.58, 0.5, 0.24 },
+}
+
+local function MapBox(parent, layer, x, y, w, h, r, g, b, a)
+    local texture = UI.Tex(parent, layer, r, g, b, a or 1)
+    texture:SetPoint("TOPLEFT", parent, "TOPLEFT", x, -y)
+    texture:SetSize(w, h)
+    return texture
+end
+
+-- A bordered cell: black edge, then a spell's icon or a flat colour.
+local function MapIcon(parent, x, y, size, spellID, index, texture)
+    MapBox(parent, "BORDER", x, y, size, size, 0, 0, 0, 1)
+    local colour = MAP_ICON[(index - 1) % #MAP_ICON + 1]
+    local fill = MapBox(parent, "ARTWORK", x + 1, y + 1, size - 2, size - 2, colour[1], colour[2], colour[3], 1)
+    local icon = texture or (spellID and S.Icon(spellID))
+    if icon then
+        fill:SetTexture(icon)
+        fill:SetVertexColor(1, 1, 1, 1)
+        fill:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+    end
+end
+
+local function MapBar(parent, x, y, w, h, fraction, r, g, b)
+    MapBox(parent, "BORDER", x, y, w, h, 0, 0, 0, 1)
+    MapBox(parent, "ARTWORK", x + 1, y + 1, w - 2, h - 2, 0.06, 0.06, 0.06, 1)
+    if fraction > 0 then
+        MapBox(parent, "OVERLAY", x + 1, y + 1, math.floor((w - 2) * fraction), h - 2, r, g, b, 1)
+    end
+end
+
+local function MapText(parent, text, size, x, y, justify)
+    local fs = UI.Text(parent, size, 1)
+    fs:SetPoint(justify == "RIGHT" and "RIGHT" or justify == "CENTER" and "CENTER" or "LEFT", parent, "TOPLEFT", x, -y)
+    fs:SetText(text)
+    fs:SetShadowOffset(1, -1)
+    fs:SetShadowColor(0, 0, 0, 1)
+    return fs
+end
+
+-- A sample rogue HUD, independent of the player's target and cooldown state.
+local function HudMap(page)
+    local L = ns.L
+    local canvas = page:Row(232)
+    local width, cx, gap = 240, 200, 2
+    local left = cx - width / 2
+    local regions = {}
+
+    -- Each label and its matching parts share a hover state and a settings destination.
+    local function Region(key, label, rects, section, level)
+        local region = { hots = {}, section = section }
+        local function Light(on)
+            local r, g, b = UI.Accent()
+            for _, hot in ipairs(region.hots) do
+                hot.fill:SetShown(on)
+                UI.SetBorderColor(hot, r, g, b, on and 0.95 or 0)
+            end
+            region.text:SetTextColor(on and r or 1, on and g or 1, on and b or 1, on and 1 or 0.7)
+            region.arrow:SetShown(on)
+        end
+        local function Open()
+            UI.ShowPageByKey(key, section)
+        end
+        local function Hot(x, y, w, h)
+            local hot = CreateFrame("Button", nil, canvas)
+            hot:SetPoint("TOPLEFT", canvas, "TOPLEFT", x, -y)
+            hot:SetSize(w, h)
+            hot:SetFrameLevel(canvas:GetFrameLevel() + (level or 1))
+            local r, g, b = UI.Accent()
+            hot.dim = UI.Tex(hot, "BACKGROUND", 0, 0, 0, 0.55)
+            hot.dim:SetAllPoints()
+            hot.fill = UI.Tex(hot, "OVERLAY", r, g, b, 0.16)
+            hot.fill:SetAllPoints()
+            hot.fill:Hide()
+            UI.Border(hot, r, g, b, 0)
+            hot:SetScript("OnEnter", function() Light(true) end)
+            hot:SetScript("OnLeave", function() Light(false) end)
+            hot:SetScript("OnClick", Open)
+            return hot
+        end
+        for _, rect in ipairs(rects) do
+            region.hots[#region.hots + 1] = Hot(rect[1], rect[2], rect[3], rect[4])
+        end
+        local index = #regions + 1
+        local labelY = 16 + (index - 1) * 25
+        local button = CreateFrame("Button", nil, canvas)
+        button:SetPoint("TOPLEFT", canvas, "TOPLEFT", 404, -labelY + 11)
+        button:SetSize(page.width - 420, 22)
+        button:SetFrameLevel(canvas:GetFrameLevel() + 1)
+        region.text = UI.Text(button, 12, 0.7)
+        region.text:SetPoint("LEFT", button, "LEFT", 14, 0)
+        region.text:SetText(label)
+        region.arrow = UI.Text(button, 12, 1)
+        region.arrow:SetPoint("RIGHT", region.text, "LEFT", -4, 0)
+        region.arrow:SetText(">")
+        region.arrow:Hide()
+        button:SetScript("OnEnter", function() Light(true) end)
+        button:SetScript("OnLeave", function() Light(false) end)
+        button:SetScript("OnClick", Open)
+        regions[index] = region
+        Light(false)
+    end
+
+    local function IconRow(ids, y, size)
+        local span = #ids * (size + gap) - gap
+        local x = cx - span / 2
+        for index, id in ipairs(ids) do
+            MapIcon(canvas, x + (index - 1) * (size + gap), y, size, id, index)
+        end
+        return { x - 2, y - 2, span + 4, size + 4 }
+    end
+
+    MapIcon(canvas, left, 14, 18, nil, 3, ns.modules.Venom.iconID)
+    MapBar(canvas, left + 20, 14, width - 20, 18, 0.65, 0.25, 0.61, 0.16)
+    MapText(canvas, L["Venom"], 11, left + 25, 23)
+    MapText(canvas, "9.7", 11, left + width - 5, 23, "RIGHT")
+    local top = IconRow({ 5171, 1943, 2098, 703, 13877, 13750 }, 39, 32)
+    local bottom = IconRow({ 1766, 5277, 2983, 14278, 1856, 2094, 1776, 408 }, 153, 26)
+    local hintX = cx - 33
+    for _, edge in ipairs({ { 0, 0, 32, 2 }, { 0, 30, 32, 2 }, { 0, 0, 2, 32 }, { 30, 0, 2, 32 } }) do
+        MapBox(canvas, "OVERLAY", hintX + edge[1], 39 + edge[2], edge[3], edge[4], 1, 0.82, 0.2)
+    end
+
+    local points = (width - 4 * gap) / 5
+    for i = 1, 5 do
+        MapBar(canvas, left + (i - 1) * (points + gap), 79, points, 10, i <= 4 and 1 or 0, 0.92, 0.12, 0.1)
+    end
+    MapBar(canvas, left, 93, width, 22, 0.7, 1, 0.76, 0.16)
+    MapText(canvas, "70", 12, cx, 104, "CENTER")
+    local mark = left + 1 + math.floor((width - 2) * 0.4)
+    MapBox(canvas, "OVERLAY", mark, 94, 2, 20, 1, 1, 1, 0.95)
+    local poisons = {}
+    for i, texture in ipairs({ 132273, 132290 }) do
+        local x = i == 1 and left - 42 or left + width + 10
+        MapIcon(canvas, x, 87, 32, nil, i, texture)
+        MapText(canvas, i == 1 and "32" or "18", 10, x + 29, 111, "RIGHT")
+        MapText(canvas, i == 1 and "24m" or "16m", 10, x + 16, 128, "CENTER")
+        poisons[i] = { x - 2, 85, 36, 52 }
+    end
+    MapBar(canvas, left, 119, width, 5, 0.64, 0.94, 0.94, 0.94)
+    MapBar(canvas, left, 125, width, 5, 0.38, 0.54, 0.78, 1)
+    MapBar(canvas, left, 135, width, 10, 0.82, 0.24, 0.78, 0.3)
+    MapBar(canvas, left, 190, width, 14, 0.45, 0.9, 0.7, 0.24)
+
+    Region("bars", L["Venom"], { { left, 12, width, 22 } }, "venom")
+    Region("cooldowns", L["Cooldowns"], { top, bottom })
+    Region("hints", L["Rotation Hints"], { { hintX, 39, 32, 32 }, { mark - 5, 93, 12, 22 } }, "rotation", 3)
+    Region("bars", L["Combo points"], { { left, 77, width, 14 } }, "combo")
+    Region("bars", L["Energy"], { { left, 92, width, 24 } }, "energy")
+    Region("bars", L["Weapon poisons"], poisons, "poisons")
+    Region("bars", L["Swing timer"], { { left, 117, width, 15 } }, "swing")
+    Region("bars", L["Health bar"], { { left, 133, width, 14 } }, "health")
+    Region("bars", L["Cast bar"], { { left, 187, width, 20 } }, "castbar")
+
+    page.syncs[#page.syncs + 1] = function()
+        local db = ns.db
+        local enabled = {
+            venom = db.primary.showVenom ~= false, rotation = db.hints.enabled,
+            energy = db.primary.enabled, poisons = db.primary.enabled,
+            combo = db.combo.enabled, swing = db.swing.enabled,
+            health = db.health.enabled, castbar = db.castbar.enabled,
+        }
+        for _, region in ipairs(regions) do
+            for index, hot in ipairs(region.hots) do
+                local on = enabled[region.section]
+                if not region.section then
+                    on = index == 1 and db.cdTop.enabled or index == 2 and db.cdBottom.enabled
+                end
+                hot.dim:SetShown(not on)
+            end
+        end
+    end
+end
+
 UI.RegisterPage("welcome", function() return ns.L["Welcome"] end, function(page)
     local L = ns.L
     page:Header(L["WELCOME"])
     page:Note(L["Meow, welcome to Miao Litter! It keeps everything a druid needs to see in one tidy box: resource bars for every form, combo points, your cooldowns, how many shapeshifts your mana still pays for, and gentle rotation hints from the simulator. Curl up and get comfy."])
+    page:Header(L["Quick settings"])
+    page:Note(L["Hover over the diagram or a label to highlight it. Click to open its settings. Dimmed parts are off."])
+    HudMap(page)
     page:Header(L["MAKE IT YOURS"])
     page:Note(L["Miao Litter is made to be shaped by you. Almost everything can be switched on or off, moved, resized, recoloured and restyled: bars, points, icons, borders, fonts, colours, even which forms are counted. Pick a theme and a layout to start, then fiddle to your heart's content."])
     page:Header(L["WHERE TO START"])
@@ -198,7 +376,7 @@ end)
 ---------------------------------------------------------------------------------------------------
 UI.RegisterPage("bars", function() return ns.L["Resource Bars"] end, function(page)
     local L = ns.L
-    page:Header(L["MAIN BAR"])
+    page:Header(L["MAIN BAR"], "energy")
     page:Note(L["Energy in Cat Form, rage in Bear Form, mana in every other form."])
     page:Toggle(L["Show the main bar"], "primary.enabled")
     page:Slider(L["Height"], "primary.height", 4, 40, 1, "%d")
@@ -207,7 +385,10 @@ UI.RegisterPage("bars", function() return ns.L["Resource Bars"] end, function(pa
     page:Toggle(L["Spark at the fill's edge"], "primary.spark")
     page:Toggle(L["Smooth fill"], "primary.smooth")
 
-    page:Header(L["POISONS"])
+    page:Header(L["Venom"], "venom")
+    page:Toggle(L["Show the Venom duration bar"], "primary.showVenom")
+
+    page:Header(L["POISONS"], "poisons")
     page:Toggle(L["Flash when a poison is missing"], "primary.poisonFlash",
         L["A hand with no charges left, no time left, or no poison turns grey, with a red edge, a mark and the word under it. On: the edge pulses. Off: the edge stays lit."])
 
@@ -215,7 +396,7 @@ UI.RegisterPage("bars", function() return ns.L["Resource Bars"] end, function(pa
     page:Toggle(L["Watch sharpening stones"], "primary.whetstone",
         L["The main-hand stone sits on the top-left corner of the left poison, the off-hand stone on the top-right corner of the right poison. The icon is the stone on that weapon, and the time left sits above it. With no stone the icon dims and reads as missing."])
 
-    page:Header(L["SWING TIMER"])
+    page:Header(L["SWING TIMER"], "swing")
     page:Note(L["Two lines: main hand on top, off hand below. Each fills until that weapon swings."])
     page:Toggle(L["Show the swing timer"], "swing.enabled")
     page:Dropdown(L["Where"], "swing.position", Choices("bottom", "Its own row under the bars", "inside", "Inside the main bar's bottom"),
@@ -234,7 +415,7 @@ UI.RegisterPage("bars", function() return ns.L["Resource Bars"] end, function(pa
         L["The highlight takes the opposite hue of what the main bar shows (energy, rage or mana), so it always stands out."])
     page:Color(L["My own colour"], "gcd.color", true)
 
-    page:Header(L["CAST BAR"])
+    page:Header(L["CAST BAR"], "castbar")
     page:Note(L["Your cast or channel, under (or above) the whole HUD, only while casting; it takes no room, so nothing moves. Switch it off to go back to the game's own cast bar."])
     page:Toggle(L["Show the cast bar"], "castbar.enabled")
     page:Dropdown(L["The game's own cast bar"], "castbar.mode", Choices("replace", "Replace it with Miao Litter's", "auto", "Keep it; show Miao Litter's only when it is hidden", "always", "Show both"),
@@ -250,14 +431,14 @@ UI.RegisterPage("bars", function() return ns.L["Resource Bars"] end, function(pa
     page:Color(L["Cast colour"], "castbar.castColor", true)
     page:Color(L["Channel colour"], "castbar.channelColor", true)
 
-    page:Header(L["HEALTH"])
+    page:Header(L["HEALTH"], "health")
     page:Note(L["Your health as a thin bar under the second row (move it on the General page, Block order). Off by default."])
     page:Toggle(L["Show the health bar"], "health.enabled")
     page:Slider(L["Height"], "health.height", 2, 24, 1, "%d")
     page:Dropdown(L["Text"], "health.text", Choices("none", "None", "value", "Value", "percent", "Percent", "both", "Value and percent"), L["On a low bar the text is smaller; shown from a height of 5."])
     page:Toggle(L["Smooth fill"], "health.smooth")
 
-    page:Header(L["COMBO POINTS"])
+    page:Header(L["COMBO POINTS"], "combo")
     page:Note(L["Five points spread across the bar's width. The row keeps its room in every form, so the HUD does not shift."])
     page:Toggle(L["Show combo points"], "combo.enabled")
     for i = 1, 5 do
@@ -299,7 +480,7 @@ UI.RegisterPage("hints", function() return ns.L["Rotation Hints"] end, function(
     page:Header(L["RANGE"])
     page:Toggle(L["Tint abilities the target is out of range of"], "hints.outOfRange", L["On the cooldown icons, in every form, with the colour the game's Cooldown Manager uses. Abilities without a range are left alone. In dungeons the game sometimes hides the range: then nothing is tinted."])
 
-    page:Header(L["CAT ROTATION HINTS"])
+    page:Header(L["CAT ROTATION HINTS"], "rotation")
     page:Note(L["A hint is a highlighted border on the cooldown icon of the ability it is about, plus marks on the energy bar. Nothing scrolls and there is no extra row. A hint only shows if its ability is in one of your cooldown rows: track Ferocious Bite and Shifting Power in the game's Cooldown Manager."])
     page:Toggle(L["Enable hints (Cat Form)"], "hints.enabled")
     page:Toggle(L["Bite: gold border when energy is reached for your combo points"], "hints.showBite")

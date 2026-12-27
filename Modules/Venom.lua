@@ -47,6 +47,8 @@ local pending = false
 local HEIGHT = 18
 local VENOM_ID, VENOM_ICON = 1329328, 135341
 
+Venom.iconID = VENOM_ICON
+
 local function Place()
     local db = ns.db
     local offset = (ns.modules.Layout.top or 20) + db.hud.gap + 2
@@ -111,6 +113,7 @@ local function InitButton(button)
 end
 
 function Venom:Refresh()
+    holder:SetShown(ns.db.primary.showVenom ~= false)
     pending = ns.InCombat()
     if pending then
         return
@@ -158,7 +161,7 @@ function Venom:Refresh()
     container:SetAuraGroupCandidateFilters("main", { includeSpellIDs = ids })
     container:SetAuraGroupMaxFrameCount("main", 1)
     container:SetAuraGroupLayout("main", { elementWidth = ns.db.hud.width, elementHeight = HEIGHT, elementSpacing = 0, lineSpacing = 0 })
-    container:SetEnabled(true)
+    container:SetEnabled(db.primary.showVenom ~= false)
     builtWidth, builtGap = db.hud.width, db.hud.gap
 end
 
