@@ -813,6 +813,9 @@ local function CoverIcon(icon, key)
         return
     end
     local function suppress(target)
+        if key == "ghostly" and target.cooldownLayer then
+            target.cooldownLayer:Hide()
+        end
         target.coverBuff = true
         target.coverKey = key
         if key == "bladeFlurry" then
@@ -891,31 +894,44 @@ local function InitButton(button, key, size, window, color, path, present, stack
     for _, child in ipairs({ button:GetChildren() }) do
         child:SetAlpha(0)
     end
-    local cooldown = CreateFrame("Cooldown", nil, button, "CooldownFrameTemplate")
-    button.maoDuration = cooldown
-    cooldown:SetAllPoints(button)
-    cooldown:SetFrameLevel(button:GetFrameLevel() + 4)
-    cooldown:SetDrawEdge(false)
-    cooldown:SetReverse(true)
-    -- The swipe takes the icons' shape (player report, 2026-11-25: round icons, square swipe).
-    -- These buttons can't be touched after setup, so a new shape shows after a reload.
-    local shape = ns.Media.IconShape(ns.db.icons.shape)
-    if cooldown.SetSwipeTexture then
-        pcall(cooldown.SetSwipeTexture, cooldown, shape.mask or ns.Media.WHITE)
-    end
-    if cooldown.SetUseCircularEdge then
-        pcall(cooldown.SetUseCircularEdge, cooldown, shape.circular and true or false)
-    end
-    if present then
-        -- Eclipse: the border alone; Starfire's own cooldown swipe stays readable.
-        cooldown:SetDrawSwipe(false)
-    end
-    if cooldown.SetHideCountdownNumbers then
-        cooldown:SetHideCountdownNumbers(present and true or false)
-    end
-    Style.ApplyTenths(cooldown)
-    if button.SetDurationCooldown then
-        pcall(button.SetDurationCooldown, button, cooldown)
+    -- Ghostly Strike uses the aura's own text alone. A second cooldown widget
+    -- can draw a second countdown even when the spell cooldown is hidden.
+    local nativeTime = key == "ghostly" and button.SetDurationText
+    if nativeTime then
+        local timer = CreateFrame("Frame", nil, button)
+        timer:SetAllPoints(button)
+        timer:SetFrameLevel(button:GetFrameLevel() + 4)
+        local text = timer:CreateFontString(nil, "OVERLAY")
+        text:SetPoint("CENTER", timer, "CENTER", 0, 0)
+        Style.SetFont(text, math.max(8, ns.db.style.fontSize - 2))
+        button:SetDurationText(text)
+    else
+        local cooldown = CreateFrame("Cooldown", nil, button, "CooldownFrameTemplate")
+        button.maoDuration = cooldown
+        cooldown:SetAllPoints(button)
+        cooldown:SetFrameLevel(button:GetFrameLevel() + 4)
+        cooldown:SetDrawEdge(false)
+        cooldown:SetReverse(true)
+        -- The swipe takes the icons' shape (player report, 2026-11-25: round icons, square swipe).
+        -- These buttons can't be touched after setup, so a new shape shows after a reload.
+        local shape = ns.Media.IconShape(ns.db.icons.shape)
+        if cooldown.SetSwipeTexture then
+            pcall(cooldown.SetSwipeTexture, cooldown, shape.mask or ns.Media.WHITE)
+        end
+        if cooldown.SetUseCircularEdge then
+            pcall(cooldown.SetUseCircularEdge, cooldown, shape.circular and true or false)
+        end
+        if present then
+            -- Eclipse: the border alone; Starfire's own cooldown swipe stays readable.
+            cooldown:SetDrawSwipe(false)
+        end
+        if cooldown.SetHideCountdownNumbers then
+            cooldown:SetHideCountdownNumbers(present and true or false)
+        end
+        Style.ApplyTenths(cooldown)
+        if button.SetDurationCooldown then
+            pcall(button.SetDurationCooldown, button, cooldown)
+        end
     end
     -- The aura button draws its own duration as well as the cooldown we just added. Keep the
     -- built-in one off so only one number sits on the icon.
@@ -987,7 +1003,7 @@ local function InitButton(button, key, size, window, color, path, present, stack
 
     -- The "about to expire" border: a FontString whose text is a texture, coloured by time left.
     local curve = WarnCurve(window, color)
-    if curve and button.SetDurationText and Enum.DurationTextBindingProperty then
+    if not nativeTime and curve and button.SetDurationText and Enum.DurationTextBindingProperty then
         local overlay = CreateFrame("Frame", nil, button)
         overlay:SetAllPoints(button)
         overlay:SetFrameLevel(button:GetFrameLevel() + 3)

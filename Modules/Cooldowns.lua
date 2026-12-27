@@ -254,7 +254,10 @@ end
 local function CreateIcon(holder)
     local icon = CreateFrame("Frame", nil, holder)
     Style.CreateIcon(icon)
-    icon.cooldown = CreateFrame("Cooldown", nil, icon, "CooldownFrameTemplate")
+    -- The widget can show itself again when its timer changes. Its parent stays hidden.
+    icon.cooldownLayer = CreateFrame("Frame", nil, icon)
+    icon.cooldownLayer:SetAllPoints(icon)
+    icon.cooldown = CreateFrame("Cooldown", nil, icon.cooldownLayer, "CooldownFrameTemplate")
     icon.cooldown:SetDrawEdge(false)
     icon.onCooldown = nil
     if hooksecurefunc then
@@ -732,6 +735,7 @@ local function UpdateSpell(icon, entry, cfg)
         or (spellID == BLADE_FLURRY and (icon.bladeBuff or BladeFlurryUp() == true))
         or (EVASION[spellID] and (icon.evasionBuff or EvasionUp() == true))
         or (SPRINT[spellID] and (icon.sprintBuff or SprintUp() == true or SprintButtonUp()))
+    icon.cooldownLayer:SetShown(not buffUp)
     if buffUp then
         -- One number only. Painting the spell cooldown here kept its countdown on top of the
         -- buff time (Sprint, Evasion). The real cooldown is read again when the buff hides.
@@ -907,6 +911,7 @@ local function BuildRow(rowKey)
         if icon.cooldown.SetDrawSwipe then
             icon.cooldown:SetDrawSwipe(ns.db.icons.showSwipe)
         end
+        icon.cooldownLayer:Show()
         icon.onCooldown = nil
         -- Preview: every third icon shows a sample cooldown.
         icon.sampleCooldown = preview and (index % 3 == 2)
