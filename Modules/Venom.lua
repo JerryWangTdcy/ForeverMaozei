@@ -45,7 +45,8 @@ local holder = CreateFrame("Frame", nil, ns.hud)
 local container, builtWidth, builtGap
 local pending = false
 local HEIGHT = 18
-local VENOM_ID, VENOM_ICON = 1329328, 135341
+-- 1329328 is the passive talent. Shank applies this six-second player aura.
+local VENOM_AURA, VENOM_ICON = 1310703, 135341
 
 Venom.iconID = VENOM_ICON
 
@@ -103,7 +104,7 @@ local function InitButton(button)
     end
     local direction = Enum.StatusBarTimerDirection and Enum.StatusBarTimerDirection.RemainingTime
     button:SetDurationBar(fill, { direction = direction })
-    label:SetText(ns.Spells.Name(VENOM_ID) or "Venom")
+    label:SetText(ns.Spells.Name(VENOM_AURA) or "Venom")
     if button.SetSpellName then
         button:SetSpellName(label)
     end
@@ -146,19 +147,7 @@ function Venom:Refresh()
     end
     container:SetUnit("player")
     container:SetAuraGroupFilterString("main", "HELPFUL")
-    local spellID = VENOM_ID
-    -- Some builds give the talent and its active buff different spell IDs.
-    if C_Spell and C_Spell.GetSpellInfo then
-        local name = ({ zhCN = "毒针", zhTW = "毒針" })[GetLocale()] or "Venom"
-        local ok, info = pcall(C_Spell.GetSpellInfo, name)
-        local id = ok and type(info) == "table" and not ns.IsSecret(info) and ns.PlainNumber(info.spellID)
-        if id and id > 0 then
-            spellID = id
-        end
-    end
-    local ids = ns.modules.NativeCDM.AuraIDs(spellID)
-    ids[VENOM_ID] = true
-    container:SetAuraGroupCandidateFilters("main", { includeSpellIDs = ids })
+    container:SetAuraGroupCandidateFilters("main", { includeSpellIDs = { [VENOM_AURA] = true } })
     container:SetAuraGroupMaxFrameCount("main", 1)
     container:SetAuraGroupLayout("main", { elementWidth = ns.db.hud.width, elementHeight = HEIGHT, elementSpacing = 0, lineSpacing = 0 })
     container:SetEnabled(db.primary.showVenom ~= false)
@@ -173,15 +162,9 @@ function Venom:OnEnable()
             Place()
         end
     end)
-    local function RefreshIDs()
-        Venom:Refresh()
-    end
-    ns.Listen("CDM_CHANGED", RefreshIDs)
-    ns.On("PLAYER_ENTERING_WORLD", RefreshIDs)
-    ns.On("SPELLS_CHANGED", RefreshIDs)
     ns.On("PLAYER_REGEN_ENABLED", function()
         if pending then
-            RefreshIDs()
+            Venom:Refresh()
         end
     end)
 end
