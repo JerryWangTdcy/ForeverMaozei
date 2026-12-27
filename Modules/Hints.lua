@@ -809,6 +809,9 @@ end
 -- Every icon of that spell is included: Sprint's ranks can sit on the bar as more than one button,
 -- and only the first one used to lose its cooldown number.
 local function CoverIcon(icon, key)
+    if debuffs[key].consumed then
+        return
+    end
     local function suppress(target)
         target.coverBuff = true
         target.coverKey = key
@@ -1171,7 +1174,7 @@ local function AnchorDebuffs()
                 EnsureContainer(key, icon:GetWidth())
                 ApplyContainer(key)
             end
-            debuff.holder:SetShown(debuff.anchoredTo == icon)
+            debuff.holder:SetShown(debuff.anchoredTo == icon and not debuff.consumed)
             if debuff.coverCooldown and debuff.liveButton and debuff.liveButton.maoUp then
                 CoverIcon(icon, key)
             end
@@ -1210,6 +1213,38 @@ local function Recent(at, since, window)
 end
 
 -- One of our bleeds cast on a target of a doubtful type: decide once its feedback had time to come.
+-- Garrote and Ambush can consume Ghostly Strike before its aura button disappears.
+local ghostlyConsumers = {}
+for _, ranks in ipairs({ RANKS.Pounce, RANKS.InsectSwarm }) do
+    for _, id in ipairs(ranks) do
+        ghostlyConsumers[id] = true
+    end
+end
+
+local function OnGhostlyCast(_, unit, _, spellID)
+    if unit ~= "player" or ns.IsSecret(spellID) then
+        return
+    end
+    local ghostly = debuffs.ghostly
+    if spellID == ghostly.ranks[1] then
+        ghostly.consumed = nil
+        if ghostly.icon and ghostly.anchoredTo == ghostly.icon then
+            if ghostly.liveButton and ghostly.liveButton.maoUp then
+                CoverIcon(ghostly.icon, "ghostly")
+            end
+            ghostly.holder:Show()
+        end
+    elseif ghostlyConsumers[spellID] and not ghostly.consumed then
+        ghostly.consumed = true
+        ghostly.holder:Hide()
+        UncoverIcon(ghostly.icon, "ghostly")
+    end
+end
+
+function Hints.GhostlyConsumed()
+    return debuffs.ghostly.consumed
+end
+
 local function OnBleedCast(_, unit, _, spellID)
     if unit ~= "player" or ns.IsSecret(spellID) or not BLEED_CASTS[spellID] then
         return
@@ -1316,6 +1351,7 @@ function Hints:OnEnable()
     ns.OnUnit("UNIT_POWER_FREQUENT", OnPower)
     ns.OnUnit("UNIT_COMBO_POINTS", UpdatePoints)
     ns.OnUnit("UNIT_SPELLCAST_SUCCEEDED", OnBleedCast)
+    ns.OnUnit("UNIT_SPELLCAST_SUCCEEDED", OnGhostlyCast)
     ns.OnUnit("UNIT_COMBAT", OnUnitCombat, true)
     ns.On("PLAYER_TARGET_CHANGED", function()
         ResetBleedTarget()

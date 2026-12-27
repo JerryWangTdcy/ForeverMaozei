@@ -299,6 +299,10 @@ local function PickPoison(list)
             if not (type(info.iconID) == "number" and info.iconID > 0) then
                 info.iconID = ICON_BY_ENCHANT[info.enchantID]
             end
+            -- Crippling Poison lasts until expiry and can report zero charges.
+            if info.iconID == 132274 or ICON_BY_ENCHANT[info.enchantID] == 132274 then
+                info.charges = nil
+            end
             return info
         end
     end

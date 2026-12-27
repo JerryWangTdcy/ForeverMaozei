@@ -47,6 +47,7 @@ Modules\Layout.lua
 Modules\Swing.lua
 Modules\GcdBorder.lua
 Modules\CastBar.lua
+Modules\Venom.lua
 Modules\Mover.lua
 Modules\Preview.lua
 Modules\EllesmereUI.lua

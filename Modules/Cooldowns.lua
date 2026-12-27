@@ -627,6 +627,8 @@ local function AuraUp(spellIDs)
     return false
 end
 
+local GHOSTLY_STRIKE = { 14278 }
+
 local function BladeFlurryUp()
     return AuraUp({ BLADE_FLURRY })
 end
@@ -726,6 +728,7 @@ local function UpdateSpell(icon, entry, cfg)
     -- timer on the icon is the remaining duration. The spell cooldown keeps running underneath
     -- with its numbers hidden, and is shown again when that timer hides.
     local buffUp = icon.coverBuff
+        or (spellID == GHOSTLY_STRIKE[1] and not ns.modules.Hints.GhostlyConsumed() and AuraUp(GHOSTLY_STRIKE) == true)
         or (spellID == BLADE_FLURRY and (icon.bladeBuff or BladeFlurryUp() == true))
         or (EVASION[spellID] and (icon.evasionBuff or EvasionUp() == true))
         or (SPRINT[spellID] and (icon.sprintBuff or SprintUp() == true or SprintButtonUp()))
