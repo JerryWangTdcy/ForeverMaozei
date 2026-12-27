@@ -674,8 +674,6 @@ local debuffs = {
         on = function() return true end, window = function() return H().rakeWindow end, coverCooldown = true },
     feint = { form = "cat", ranks = { 1966, 6768, 8637, 11303, 25302, 27448, 48658, 48659 }, icons = { 1966 }, unit = "player", filter = "HELPFUL",
         on = function() return true end, window = function() return H().rakeWindow end, coverCooldown = true },
-    ghostly = { form = "cat", ranks = { 14278 }, icons = { 14278 }, unit = "player", filter = "HELPFUL",
-        on = function() return true end, window = function() return H().rakeWindow end, coverCooldown = true },
     -- Evasion, drawn like Blade Flurry. The spell cooldown underneath stays hidden until this
     -- duration ends (Cooldowns.lua reads icon.evasionBuff).
     evasion = { form = "cat", ranks = { 5277, 26669 }, icons = { 5277 }, unit = "player", filter = "HELPFUL",
@@ -809,13 +807,7 @@ end
 -- Every icon of that spell is included: Sprint's ranks can sit on the bar as more than one button,
 -- and only the first one used to lose its cooldown number.
 local function CoverIcon(icon, key)
-    if debuffs[key].consumed then
-        return
-    end
     local function suppress(target)
-        if key == "ghostly" and target.cooldownLayer then
-            target.cooldownLayer:Hide()
-        end
         target.coverBuff = true
         target.coverKey = key
         if key == "bladeFlurry" then
@@ -894,44 +886,31 @@ local function InitButton(button, key, size, window, color, path, present, stack
     for _, child in ipairs({ button:GetChildren() }) do
         child:SetAlpha(0)
     end
-    -- Ghostly Strike uses the aura's own text alone. A second cooldown widget
-    -- can draw a second countdown even when the spell cooldown is hidden.
-    local nativeTime = key == "ghostly" and button.SetDurationText
-    if nativeTime then
-        local timer = CreateFrame("Frame", nil, button)
-        timer:SetAllPoints(button)
-        timer:SetFrameLevel(button:GetFrameLevel() + 4)
-        local text = timer:CreateFontString(nil, "OVERLAY")
-        text:SetPoint("CENTER", timer, "CENTER", 0, 0)
-        Style.SetFont(text, math.max(8, ns.db.style.fontSize - 2))
-        button:SetDurationText(text)
-    else
-        local cooldown = CreateFrame("Cooldown", nil, button, "CooldownFrameTemplate")
-        button.maoDuration = cooldown
-        cooldown:SetAllPoints(button)
-        cooldown:SetFrameLevel(button:GetFrameLevel() + 4)
-        cooldown:SetDrawEdge(false)
-        cooldown:SetReverse(true)
-        -- The swipe takes the icons' shape (player report, 2026-11-25: round icons, square swipe).
-        -- These buttons can't be touched after setup, so a new shape shows after a reload.
-        local shape = ns.Media.IconShape(ns.db.icons.shape)
-        if cooldown.SetSwipeTexture then
-            pcall(cooldown.SetSwipeTexture, cooldown, shape.mask or ns.Media.WHITE)
-        end
-        if cooldown.SetUseCircularEdge then
-            pcall(cooldown.SetUseCircularEdge, cooldown, shape.circular and true or false)
-        end
-        if present then
-            -- Eclipse: the border alone; Starfire's own cooldown swipe stays readable.
-            cooldown:SetDrawSwipe(false)
-        end
-        if cooldown.SetHideCountdownNumbers then
-            cooldown:SetHideCountdownNumbers(present and true or false)
-        end
-        Style.ApplyTenths(cooldown)
-        if button.SetDurationCooldown then
-            pcall(button.SetDurationCooldown, button, cooldown)
-        end
+    local cooldown = CreateFrame("Cooldown", nil, button, "CooldownFrameTemplate")
+    button.maoDuration = cooldown
+    cooldown:SetAllPoints(button)
+    cooldown:SetFrameLevel(button:GetFrameLevel() + 4)
+    cooldown:SetDrawEdge(false)
+    cooldown:SetReverse(true)
+    -- The swipe takes the icons' shape (player report, 2026-11-25: round icons, square swipe).
+    -- These buttons can't be touched after setup, so a new shape shows after a reload.
+    local shape = ns.Media.IconShape(ns.db.icons.shape)
+    if cooldown.SetSwipeTexture then
+        pcall(cooldown.SetSwipeTexture, cooldown, shape.mask or ns.Media.WHITE)
+    end
+    if cooldown.SetUseCircularEdge then
+        pcall(cooldown.SetUseCircularEdge, cooldown, shape.circular and true or false)
+    end
+    if present then
+        -- Eclipse: the border alone; Starfire's own cooldown swipe stays readable.
+        cooldown:SetDrawSwipe(false)
+    end
+    if cooldown.SetHideCountdownNumbers then
+        cooldown:SetHideCountdownNumbers(present and true or false)
+    end
+    Style.ApplyTenths(cooldown)
+    if button.SetDurationCooldown then
+        pcall(button.SetDurationCooldown, button, cooldown)
     end
     -- The aura button draws its own duration as well as the cooldown we just added. Keep the
     -- built-in one off so only one number sits on the icon.
@@ -1003,7 +982,7 @@ local function InitButton(button, key, size, window, color, path, present, stack
 
     -- The "about to expire" border: a FontString whose text is a texture, coloured by time left.
     local curve = WarnCurve(window, color)
-    if not nativeTime and curve and button.SetDurationText and Enum.DurationTextBindingProperty then
+    if curve and button.SetDurationText and Enum.DurationTextBindingProperty then
         local overlay = CreateFrame("Frame", nil, button)
         overlay:SetAllPoints(button)
         overlay:SetFrameLevel(button:GetFrameLevel() + 3)
@@ -1190,7 +1169,7 @@ local function AnchorDebuffs()
                 EnsureContainer(key, icon:GetWidth())
                 ApplyContainer(key)
             end
-            debuff.holder:SetShown(debuff.anchoredTo == icon and not debuff.consumed)
+            debuff.holder:SetShown(debuff.anchoredTo == icon)
             if debuff.coverCooldown and debuff.liveButton and debuff.liveButton.maoUp then
                 CoverIcon(icon, key)
             end
@@ -1229,38 +1208,6 @@ local function Recent(at, since, window)
 end
 
 -- One of our bleeds cast on a target of a doubtful type: decide once its feedback had time to come.
--- Garrote and Ambush can consume Ghostly Strike before its aura button disappears.
-local ghostlyConsumers = {}
-for _, ranks in ipairs({ RANKS.Pounce, RANKS.InsectSwarm }) do
-    for _, id in ipairs(ranks) do
-        ghostlyConsumers[id] = true
-    end
-end
-
-local function OnGhostlyCast(_, unit, _, spellID)
-    if unit ~= "player" or ns.IsSecret(spellID) then
-        return
-    end
-    local ghostly = debuffs.ghostly
-    if spellID == ghostly.ranks[1] then
-        ghostly.consumed = nil
-        if ghostly.icon and ghostly.anchoredTo == ghostly.icon then
-            if ghostly.liveButton and ghostly.liveButton.maoUp then
-                CoverIcon(ghostly.icon, "ghostly")
-            end
-            ghostly.holder:Show()
-        end
-    elseif ghostlyConsumers[spellID] and not ghostly.consumed then
-        ghostly.consumed = true
-        ghostly.holder:Hide()
-        UncoverIcon(ghostly.icon, "ghostly")
-    end
-end
-
-function Hints.GhostlyConsumed()
-    return debuffs.ghostly.consumed
-end
-
 local function OnBleedCast(_, unit, _, spellID)
     if unit ~= "player" or ns.IsSecret(spellID) or not BLEED_CASTS[spellID] then
         return
@@ -1367,7 +1314,6 @@ function Hints:OnEnable()
     ns.OnUnit("UNIT_POWER_FREQUENT", OnPower)
     ns.OnUnit("UNIT_COMBO_POINTS", UpdatePoints)
     ns.OnUnit("UNIT_SPELLCAST_SUCCEEDED", OnBleedCast)
-    ns.OnUnit("UNIT_SPELLCAST_SUCCEEDED", OnGhostlyCast)
     ns.OnUnit("UNIT_COMBAT", OnUnitCombat, true)
     ns.On("PLAYER_TARGET_CHANGED", function()
         ResetBleedTarget()

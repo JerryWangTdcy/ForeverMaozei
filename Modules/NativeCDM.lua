@@ -56,8 +56,8 @@ function Native.Available()
     return true
 end
 
-local VIEWER = { essential = "EssentialCooldownViewer", utility = "UtilityCooldownViewer" }
-local CATEGORY = { essential = "Essential", utility = "Utility" }
+local VIEWER = { buff = "BuffIconCooldownViewer", bar = "BuffBarCooldownViewer", essential = "EssentialCooldownViewer", utility = "UtilityCooldownViewer" }
+local CATEGORY = { buff = "TrackedBuff", bar = "TrackedBar", essential = "Essential", utility = "Utility" }
 
 local function CooldownIDs(which)
     local viewer = _G[VIEWER[which]]
@@ -108,6 +108,47 @@ function Native.Spells(which)
         end
     end
     return spells
+end
+
+-- Match a tracked buff even if the viewer lists its cast, override or linked aura.
+function Native.AuraIDs(spellID)
+    local set = { [spellID] = true }
+    if not Native.Available() then
+        return set
+    end
+    for _, which in ipairs({ "buff", "bar" }) do
+        for _, cooldownID in ipairs(CooldownIDs(which) or {}) do
+            if not ns.IsSecret(cooldownID) then
+                local ok, info = pcall(C_CooldownViewer.GetCooldownViewerCooldownInfo, cooldownID)
+                if ok and type(info) == "table" and not ns.IsSecret(info) then
+                    local base = ns.PlainNumber(info.spellID)
+                    local override = ns.PlainNumber(info.overrideSpellID)
+                    local linked = info.linkedSpellIDs
+                    local match = base == spellID or override == spellID
+                    if type(linked) == "table" and not ns.IsSecret(linked) then
+                        for _, id in ipairs(linked) do
+                            if ns.PlainNumber(id) == spellID then
+                                match = true
+                            end
+                        end
+                        if match then
+                            for _, id in ipairs(linked) do
+                                local plain = ns.PlainNumber(id)
+                                if plain and plain > 0 then
+                                    set[plain] = true
+                                end
+                            end
+                        end
+                    end
+                    if match then
+                        if base and base > 0 then set[base] = true end
+                        if override and override > 0 then set[override] = true end
+                    end
+                end
+            end
+        end
+    end
+    return set
 end
 
 -- Is the game's own Cooldown Manager display switched on? nil if it can't be told.

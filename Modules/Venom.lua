@@ -42,7 +42,7 @@ end
 local Venom = ns.NewModule("Venom")
 local Style = ns.Style
 local holder = CreateFrame("Frame", nil, ns.hud)
-local container, auraButton, icon, body, fill, label, timeText
+local container, builtWidth, builtGap
 local pending = false
 local HEIGHT = 18
 local VENOM_ID, VENOM_ICON = 1329328, 135341
@@ -58,9 +58,34 @@ local function Place()
     holder:SetSize(db.hud.width, HEIGHT)
 end
 
-local function ApplyStyle()
-    auraButton:SetSize(ns.db.hud.width, HEIGHT)
-    body:SetPoint("TOPLEFT", icon, "TOPRIGHT", ns.db.hud.gap, 0)
+-- Bind the native aura timer just as Cat Litter does for Barkskin.
+local function InitButton(button)
+    button:SetSize(ns.db.hud.width, HEIGHT)
+    button:EnableMouse(false)
+    for _, region in ipairs({ button:GetRegions() }) do
+        region:SetAlpha(0)
+    end
+    for _, child in ipairs({ button:GetChildren() }) do
+        child:SetAlpha(0)
+    end
+    local icon = CreateFrame("Frame", nil, button)
+    icon:SetSize(HEIGHT, HEIGHT)
+    icon:SetPoint("LEFT", button, "LEFT", 0, 0)
+    Style.CreateIcon(icon)
+    local body = CreateFrame("Frame", nil, button)
+    body:SetPoint("TOPLEFT", button, "TOPLEFT", HEIGHT + ns.db.hud.gap, 0)
+    body:SetPoint("BOTTOMRIGHT", button, "BOTTOMRIGHT", 0, 0)
+    Style.CreatePanel(body)
+    local fill = CreateFrame("StatusBar", nil, body)
+    fill:SetMinMaxValues(0, 1)
+    fill:SetValue(0)
+    local overlay = CreateFrame("Frame", nil, body)
+    overlay:SetAllPoints(body)
+    overlay:SetFrameLevel(body:GetFrameLevel() + 4)
+    local label = overlay:CreateFontString(nil, "OVERLAY")
+    label:SetPoint("LEFT", body, "LEFT", 4, 0)
+    local timeText = overlay:CreateFontString(nil, "OVERLAY")
+    timeText:SetPoint("RIGHT", body, "RIGHT", -4, 0)
     Style.ApplyIconLook(icon)
     local inset = Style.ApplyPanel(body)
     Style.Inset(fill, body, inset)
@@ -69,75 +94,91 @@ local function ApplyStyle()
     local size = math.max(7, math.min(ns.db.style.fontSize, HEIGHT - 3))
     Style.SetFont(label, size, true)
     Style.SetFont(timeText, size)
-end
-
--- Bind the native aura timer just as Cat Litter does for Barkskin.
-local function InitButton(button)
-    auraButton = button
-    button:EnableMouse(false)
-    for _, region in ipairs({ button:GetRegions() }) do
-        region:SetAlpha(0)
-    end
-    for _, child in ipairs({ button:GetChildren() }) do
-        child:SetAlpha(0)
-    end
-    icon = CreateFrame("Frame", nil, button)
-    icon:SetSize(HEIGHT, HEIGHT)
-    icon:SetPoint("LEFT", button, "LEFT", 0, 0)
-    Style.CreateIcon(icon)
-    body = CreateFrame("Frame", nil, button)
-    body:SetPoint("BOTTOMRIGHT", button, "BOTTOMRIGHT")
-    Style.CreatePanel(body)
-    fill = CreateFrame("StatusBar", nil, body)
-    local overlay = CreateFrame("Frame", nil, body)
-    overlay:SetAllPoints(body)
-    overlay:SetFrameLevel(body:GetFrameLevel() + 4)
-    label = overlay:CreateFontString(nil, "OVERLAY")
-    label:SetPoint("LEFT", body, "LEFT", 4, 0)
-    timeText = overlay:CreateFontString(nil, "OVERLAY")
-    timeText:SetPoint("RIGHT", body, "RIGHT", -4, 0)
-    ApplyStyle()
     icon.texture:SetTexture(VENOM_ICON)
+    Style.CropIcon(icon.texture)
+    if button.SetIcon then
+        button:SetIcon(icon.texture)
+    end
     local direction = Enum.StatusBarTimerDirection and Enum.StatusBarTimerDirection.RemainingTime
     button:SetDurationBar(fill, { direction = direction })
-    button:SetSpellName(label)
-    button:SetDurationText(timeText)
+    label:SetText(ns.Spells.Name(VENOM_ID) or "Venom")
+    if button.SetSpellName then
+        button:SetSpellName(label)
+    end
+    if button.SetDurationText then
+        button:SetDurationText(timeText)
+    end
 end
 
 function Venom:Refresh()
-    Place()
     pending = ns.InCombat()
-    if pending or not (C_XMLUtil and C_XMLUtil.GetTemplateInfo) then
+    if pending then
         return
+    end
+    Place()
+    if not (C_XMLUtil and C_XMLUtil.GetTemplateInfo and C_XMLUtil.GetTemplateInfo("CustomAuraContainerTemplate")) then
+        ns.lastError = "Venom: CustomAuraContainerTemplate unavailable"
+        return
+    end
+    -- Custom aura buttons can only be styled during initialization.
+    local db = ns.db
+    if container and (builtWidth ~= db.hud.width or builtGap ~= db.hud.gap) then
+        container:SetEnabled(false)
+        container:Hide()
+        container = nil
     end
     if not container then
         container = CreateFrame("AuraContainer", nil, holder, "CustomAuraContainerTemplate")
-        container:SetAllPoints(holder)
+        container:SetPoint("TOPLEFT", holder, "TOPLEFT", 0, 0)
         container:AddAuraGroup("main", "HELPFUL", {
-            initializeFrame = InitButton,
+            initializeFrame = ns.Guard("Venom button", InitButton),
             sortMethod = AuraContainerSortMethod and AuraContainerSortMethod.Default,
             sortDirection = AuraContainerSortDirection and AuraContainerSortDirection.Normal,
         })
+        if container.SetFlowLayoutAxis and AnchorUtil.FlowLayoutAxis then
+            container:SetFlowLayoutAxis(AnchorUtil.FlowLayoutAxis.Vertical)
+        end
         container:SetFlowLayoutAnchorPoint("TOPLEFT")
         container:SetFlowLayoutGrowthDirection(AnchorUtil.FlowDirection.Right, AnchorUtil.FlowDirection.Down)
-        container:SetUnit("player")
-        container:SetAuraGroupFilterString("main", "HELPFUL")
-        container:SetAuraGroupMaxFrameCount("main", 1)
-        container:SetAuraGroupCandidateFilters("main", { includeSpellIDs = { [VENOM_ID] = true } })
     end
-    container:SetAuraGroupLayout("main", { elementWidth = ns.db.hud.width, elementHeight = HEIGHT })
-    container:SetFlowLayoutMaximumLineSize(ns.db.hud.width)
+    container:SetUnit("player")
+    container:SetAuraGroupFilterString("main", "HELPFUL")
+    local spellID = VENOM_ID
+    -- Some builds give the talent and its active buff different spell IDs.
+    if C_Spell and C_Spell.GetSpellInfo then
+        local name = ({ zhCN = "毒针", zhTW = "毒針" })[GetLocale()] or "Venom"
+        local ok, info = pcall(C_Spell.GetSpellInfo, name)
+        local id = ok and type(info) == "table" and not ns.IsSecret(info) and ns.PlainNumber(info.spellID)
+        if id and id > 0 then
+            spellID = id
+        end
+    end
+    local ids = ns.modules.NativeCDM.AuraIDs(spellID)
+    ids[VENOM_ID] = true
+    container:SetAuraGroupCandidateFilters("main", { includeSpellIDs = ids })
+    container:SetAuraGroupMaxFrameCount("main", 1)
+    container:SetAuraGroupLayout("main", { elementWidth = ns.db.hud.width, elementHeight = HEIGHT, elementSpacing = 0, lineSpacing = 0 })
     container:SetEnabled(true)
-    if body then
-        ApplyStyle()
-    end
+    builtWidth, builtGap = db.hud.width, db.hud.gap
 end
 
 function Venom:OnEnable()
-    ns.Listen("LAYOUT_APPLIED", Place)
+    ns.Listen("LAYOUT_APPLIED", function()
+        if ns.InCombat() then
+            pending = true
+        else
+            Place()
+        end
+    end)
+    local function RefreshIDs()
+        Venom:Refresh()
+    end
+    ns.Listen("CDM_CHANGED", RefreshIDs)
+    ns.On("PLAYER_ENTERING_WORLD", RefreshIDs)
+    ns.On("SPELLS_CHANGED", RefreshIDs)
     ns.On("PLAYER_REGEN_ENABLED", function()
         if pending then
-            Venom:Refresh()
+            RefreshIDs()
         end
     end)
 end

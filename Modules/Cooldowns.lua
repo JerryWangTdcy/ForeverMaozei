@@ -254,10 +254,7 @@ end
 local function CreateIcon(holder)
     local icon = CreateFrame("Frame", nil, holder)
     Style.CreateIcon(icon)
-    -- The widget can show itself again when its timer changes. Its parent stays hidden.
-    icon.cooldownLayer = CreateFrame("Frame", nil, icon)
-    icon.cooldownLayer:SetAllPoints(icon)
-    icon.cooldown = CreateFrame("Cooldown", nil, icon.cooldownLayer, "CooldownFrameTemplate")
+    icon.cooldown = CreateFrame("Cooldown", nil, icon, "CooldownFrameTemplate")
     icon.cooldown:SetDrawEdge(false)
     icon.onCooldown = nil
     if hooksecurefunc then
@@ -630,7 +627,40 @@ local function AuraUp(spellIDs)
     return false
 end
 
-local GHOSTLY_STRIKE = { 14278 }
+-- Ghostly Strike has one countdown face. The next Garrote or Ambush ends
+-- the seven-second opening even when the client still reports the dodge aura.
+local GHOSTLY_STRIKE = 14278
+local OPENING_SECONDS = 7
+local ghostlyStart, ghostlyConsumed
+local ghostlyConsumers = {}
+for _, ranks in ipairs({ ns.GameData.ranks.Pounce, ns.GameData.ranks.InsectSwarm }) do
+    for _, id in ipairs(ranks) do
+        ghostlyConsumers[id] = true
+    end
+end
+
+local function GhostlyTimer(cooldown)
+    if ghostlyConsumed then
+        return false
+    end
+    if C_UnitAuras and C_UnitAuras.GetPlayerAuraBySpellID then
+        local ok, aura = pcall(C_UnitAuras.GetPlayerAuraBySpellID, GHOSTLY_STRIKE)
+        if ok and not ns.IsSecret(aura) and type(aura) == "table" then
+            local expires = ns.PlainNumber(aura.expirationTime)
+            local length = ns.PlainNumber(aura.duration)
+            if expires and length and length > 0 and expires > GetTime() then
+                cooldown:SetCooldown(expires - length, length)
+                return true
+            end
+        end
+    end
+    -- In combat the aura's times can be secret. Use the successful cast as the clock.
+    if ghostlyStart and GetTime() < ghostlyStart + OPENING_SECONDS then
+        cooldown:SetCooldown(ghostlyStart, OPENING_SECONDS)
+        return true
+    end
+    return false
+end
 
 local function BladeFlurryUp()
     return AuraUp({ BLADE_FLURRY })
@@ -677,6 +707,13 @@ local function ShowCooldownFace(cooldown, show)
 end
 
 -- Is the spell on a real cooldown (not just the global cooldown)? Plain boolean, or nil.
+-- isOnGCD is only right while SPELL_UPDATE_COOLDOWN is being answered (Blizzard's docs; a frame
+-- later a real cooldown can read as the global one, which cleared its countdown). So what it says
+-- is kept from the event, for every spell asked about, and used until the next one. isActive has
+-- no such limit and is always read fresh. A spell not seen yet is read once, wherever that is.
+local inEvent = false
+local realCooldown = {} -- [spellID] = boolean, as of the last event
+
 local function SpellOnCooldown(spellID)
     if not (C_Spell and C_Spell.GetSpellCooldown) then
         return nil
@@ -689,7 +726,7 @@ local function SpellOnCooldown(spellID)
     if not ns.IsSecret(enabled) and enabled == false then
         return true
     end
-    if ns.IsSecret(active) or ns.IsSecret(onGCD) then
+    if ns.IsSecret(active) then
         return nil
     end
     if active == nil then
@@ -700,9 +737,24 @@ local function SpellOnCooldown(spellID)
         end
         return nil
     end
-    return active and onGCD ~= true or false
+    if inEvent or realCooldown[spellID] == nil then
+        if ns.IsSecret(onGCD) then
+            return nil
+        end
+        realCooldown[spellID] = active and onGCD ~= true or false
+    end
+    return active and realCooldown[spellID] or false
 end
 CD.SpellOnCooldown = SpellOnCooldown
+
+-- Registered as the file loads, so it runs before every module's own handler of the event.
+ns.On("SPELL_UPDATE_COOLDOWN", function()
+    inEvent = true
+    for spellID in pairs(realCooldown) do
+        SpellOnCooldown(spellID) -- only assigns keys that are there: safe inside pairs
+    end
+    inEvent = false
+end)
 
 local function PaintSpellCooldown(cooldown, spellID)
     local shown = false
@@ -731,11 +783,9 @@ local function UpdateSpell(icon, entry, cfg)
     -- timer on the icon is the remaining duration. The spell cooldown keeps running underneath
     -- with its numbers hidden, and is shown again when that timer hides.
     local buffUp = icon.coverBuff
-        or (spellID == GHOSTLY_STRIKE[1] and not ns.modules.Hints.GhostlyConsumed() and AuraUp(GHOSTLY_STRIKE) == true)
         or (spellID == BLADE_FLURRY and (icon.bladeBuff or BladeFlurryUp() == true))
         or (EVASION[spellID] and (icon.evasionBuff or EvasionUp() == true))
         or (SPRINT[spellID] and (icon.sprintBuff or SprintUp() == true or SprintButtonUp()))
-    icon.cooldownLayer:SetShown(not buffUp)
     if buffUp then
         -- One number only. Painting the spell cooldown here kept its countdown on top of the
         -- buff time (Sprint, Evasion). The real cooldown is read again when the buff hides.
@@ -749,6 +799,12 @@ local function UpdateSpell(icon, entry, cfg)
     pcall(cooldown.SetReverse, cooldown, false)
     ShowCooldownFace(cooldown, true)
     local onCooldown = SpellOnCooldown(spellID)
+    if spellID == GHOSTLY_STRIKE and GhostlyTimer(cooldown) then
+        pcall(cooldown.SetReverse, cooldown, true)
+        icon.onCooldown = true
+        icon.texture:SetVertexColor(1, 1, 1)
+        return false
+    end
     if onCooldown == nil then
         onCooldown = icon.onCooldown or false
     end
@@ -911,7 +967,6 @@ local function BuildRow(rowKey)
         if icon.cooldown.SetDrawSwipe then
             icon.cooldown:SetDrawSwipe(ns.db.icons.showSwipe)
         end
-        icon.cooldownLayer:Show()
         icon.onCooldown = nil
         -- Preview: every third icon shows a sample cooldown.
         icon.sampleCooldown = preview and (index % 3 == 2)
@@ -1002,7 +1057,7 @@ end
 -- Queued work uses two functions created once: nothing is allocated per event.
 local rebuildQueued, updateQueued = false, false
 
-local function RunRebuild()
+local RunRebuild = ns.Guard("cooldown rows", function()
     rebuildQueued = false
     if not ns.ready then
         return
@@ -1012,7 +1067,7 @@ local function RunRebuild()
     if top ~= RowHeight("cdTop") or bottom ~= RowHeight("cdBottom") then
         ns.Fire("LAYOUT_DIRTY")
     end
-end
+end)
 
 local function QueueRebuild()
     if rebuildQueued then
@@ -1023,10 +1078,10 @@ local function QueueRebuild()
 end
 CD.QueueRebuild = QueueRebuild
 
-local function RunUpdate()
+local RunUpdate = ns.Guard("cooldown rows", function()
     updateQueued = false
     UpdateAll()
-end
+end)
 
 -- SPELL_UPDATE_COOLDOWN fires 10-17 times a second in combat: mark dirty, update once a frame.
 local function QueueUpdate()
@@ -1049,7 +1104,32 @@ for rowKey in pairs(ROWS) do
 end
 CD.rows = rows
 
+local function OnGhostlyCast(_, unit, _, spellID)
+    if unit ~= "player" or ns.IsSecret(spellID) then
+        return
+    end
+    if spellID == GHOSTLY_STRIKE then
+        local started = GetTime()
+        ghostlyStart, ghostlyConsumed = started, false
+        C_Timer.After(OPENING_SECONDS, function()
+            if ghostlyStart == started then
+                ghostlyStart, ghostlyConsumed = nil, true
+                UpdateAll()
+            end
+        end)
+    elseif ghostlyConsumers[spellID] and not ghostlyConsumed then
+        ghostlyStart, ghostlyConsumed = nil, true
+    else
+        return
+    end
+    UpdateAll()
+end
+
 function CD:OnEnable()
+    ns.OnUnit("UNIT_SPELLCAST_SUCCEEDED", OnGhostlyCast)
+    ns.On("PLAYER_ENTERING_WORLD", function()
+        ghostlyStart, ghostlyConsumed = nil, nil
+    end)
     for rowKey, row in pairs(rows) do
         ns.RegisterBlock(rowKey, row.holder, function()
             return RowHeight(rowKey)
