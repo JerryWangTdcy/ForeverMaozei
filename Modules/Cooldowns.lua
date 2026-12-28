@@ -63,7 +63,7 @@ local ROWS = {
     cdBottom = { native = "utility", catalogue = "bottom", up = false, single = true },
 }
 
-local rows = {} -- rowKey -> { holder, icons = {}, entries = {}, lines = 0 }
+local rows = {} -- rowKey -> { holder, icons = {}, entries = {}, configured = {}, lines = 0 }
 
 ---------------------------------------------------------------------------------------------------
 -- Entry lists
@@ -858,12 +858,10 @@ local function UpdateSpell(icon, entry, cfg)
     return onCooldown
 end
 
--- One fixed cell per tracked buff. The native aura group owns visibility and
--- timing, including restricted combat data. Two Crusader procs can occupy the
--- same cell: each has its own line, with no claim as to which hand triggered it.
-local function InitProcButton(button, holder, size, dual)
-    local height = dual and size / 2 or size
-    button:SetSize(size, height)
+-- Each aura owns a complete square icon and its own duration binding. The
+-- native group handles visibility and layout when combat hides aura state.
+local function InitProcButton(button, size)
+    button:SetSize(size, size)
     button:EnableMouse(false)
     for _, region in ipairs({ button:GetRegions() }) do
         region:SetAlpha(0)
@@ -872,32 +870,17 @@ local function InitProcButton(button, holder, size, dual)
         child:SetAlpha(0)
     end
     local face = CreateFrame("Frame", nil, button)
-    face:SetAllPoints(holder)
+    face:SetAllPoints(button)
     Style.CreateIcon(face)
     local cfg = ns.db.icons
-    if dual and button.SetDurationText then
-        -- Both buttons paint the same aura in the same cell. The flow layout
-        -- positions their text, so a second proc can never obscure the first.
-        local overlay = CreateFrame("Frame", nil, button)
-        overlay:SetAllPoints(button)
-        overlay:SetFrameLevel(button:GetFrameLevel() + 6)
-        local remaining = overlay:CreateFontString(nil, "OVERLAY")
-        remaining:SetPoint("CENTER", overlay, "CENTER", 0, 0)
-        Style.SetFont(remaining, math.max(7, math.floor(height * 0.8)))
-        remaining:SetShadowOffset(1, -1)
-        if cfg.showNumbers then
-            button:SetDurationText(remaining)
-        end
-    else
-        local cooldown = CreateFrame("Cooldown", nil, face, "CooldownFrameTemplate")
-        face.cooldown = cooldown
-        cooldown:SetDrawEdge(false)
-        cooldown:SetReverse(true)
-        cooldown:SetHideCountdownNumbers(not cfg.showNumbers)
-        cooldown:SetDrawSwipe(cfg.showSwipe)
-        Style.ApplyTenths(cooldown)
-        button:SetDurationCooldown(cooldown)
-    end
+    local cooldown = CreateFrame("Cooldown", nil, face, "CooldownFrameTemplate")
+    face.cooldown = cooldown
+    cooldown:SetDrawEdge(false)
+    cooldown:SetReverse(true)
+    cooldown:SetHideCountdownNumbers(not cfg.showNumbers)
+    cooldown:SetDrawSwipe(cfg.showSwipe)
+    Style.ApplyTenths(cooldown)
+    button:SetDurationCooldown(cooldown)
     Style.ApplyIconLook(face)
     button:SetIcon(face.texture)
     if button.SetApplicationCount and ns.db.hints.showStacks then
@@ -912,8 +895,9 @@ local function BindProc(icon, entry, size)
     local buff = entry and entry.buff
     local cfg = ns.db.icons
     local dual = buff == CD.CRUSADER
+    local gap = dual and math.max(2, ns.db.hud.gap) or 0
     local signature = buff and table.concat({
-        size, tostring(dual), cfg.shape, tostring(ns.db.hints.showStacks),
+        size, gap, tostring(dual), cfg.shape, tostring(ns.db.hints.showStacks),
         tostring(cfg.showSwipe), tostring(cfg.showNumbers), cfg.tenthsBelow or 0,
     }, ":")
     if icon.procGroup and icon.procLook ~= signature then
@@ -933,25 +917,29 @@ local function BindProc(icon, entry, size)
         -- Row cells can be transparent when idle. Keep their aura overlay on
         -- the row itself so it inherits the HUD opacity, not the idle alpha.
         local group = CreateFrame("AuraContainer", nil, icon.procParent or icon, "CustomAuraContainerTemplate")
-        group:SetPoint("TOPLEFT", icon, "TOPLEFT", 0, 0)
+        -- Flow width follows the number of active auras. A centre anchor keeps
+        -- a single proc centred and a pair symmetric about Venom's centre.
+        local point = dual and "BOTTOM" or "TOPLEFT"
+        group:SetPoint(point, icon, point, 0, 0)
         group:AddAuraGroup("proc", "HELPFUL", {
             sortMethod = AuraContainerSortMethod and AuraContainerSortMethod.Default,
             sortDirection = AuraContainerSortDirection and AuraContainerSortDirection.Normal,
             initializeFrame = ns.Guard("CDM proc icon", function(button)
-                InitProcButton(button, icon, size, dual)
+                InitProcButton(button, size)
             end),
         })
         if group.SetFlowLayoutAxis and AnchorUtil.FlowLayoutAxis then
-            group:SetFlowLayoutAxis(AnchorUtil.FlowLayoutAxis.Vertical)
+            group:SetFlowLayoutAxis(AnchorUtil.FlowLayoutAxis.Horizontal)
         end
         group:SetFlowLayoutAnchorPoint("TOPLEFT")
+        group:SetFlowLayoutMaximumLineSize(dual and size * 2 + gap or size)
         group:SetFlowLayoutGrowthDirection(AnchorUtil.FlowDirection.Right, AnchorUtil.FlowDirection.Down)
         group:SetUnit("player")
         group:SetAuraGroupFilterString("proc", "HELPFUL")
         group:SetAuraGroupCandidateFilters("proc", { includeSpellIDs = { [buff] = true } })
         group:SetAuraGroupMaxFrameCount("proc", dual and 2 or 1)
-        group:SetAuraGroupLayout("proc", { elementWidth = size, elementHeight = dual and size / 2 or size,
-            elementSpacing = 0, lineSpacing = 0 })
+        group:SetAuraGroupLayout("proc", { elementWidth = size, elementHeight = size,
+            elementSpacing = gap, lineSpacing = 0 })
         group:SetEnabled(true)
         icon.procGroup, icon.procLook = group, signature
     elseif icon.procID ~= buff then
@@ -985,7 +973,7 @@ local function RefreshCrusader()
     local size = ns.db.cdTop.size
     crusader:ClearAllPoints()
     crusader:SetPoint("BOTTOM", venom.holder, "TOP", 0, ns.db.hud.gap + 2)
-    crusader:SetSize(size, size)
+    crusader:SetSize(size * 2 + math.max(2, ns.db.hud.gap), size)
     -- Transparent anchor only. Native buttons draw the icon and border while
     -- the player has Holy Strength, including when its state is secret.
     crusader:Show()
@@ -1114,7 +1102,15 @@ local function BuildRow(rowKey)
     local row = rows[rowKey]
     local cfg = ns.db[rowKey]
     local holder = row.holder
-    local entries = cfg.enabled and BuildEntries(rowKey) or {}
+    -- An older profile can explicitly list Crusader in either row. Keep those
+    -- entries editable, but never give them a second position beside the HUD.
+    row.configured = cfg.enabled and BuildEntries(rowKey) or {}
+    local entries = {}
+    for _, entry in ipairs(row.configured) do
+        if entry.buff ~= CD.CRUSADER and not (entry.kind == "spell" and entry.id == CD.CRUSADER) then
+            entries[#entries + 1] = entry
+        end
+    end
     row.entries = entries
 
     local count = #entries
@@ -1321,7 +1317,7 @@ for rowKey in pairs(ROWS) do
     local holder = CreateFrame("Frame", nil, ns.hud)
     holder:SetSize(240, 1)
     holder:Hide()
-    rows[rowKey] = { holder = holder, icons = {}, entries = {}, lines = 0 }
+    rows[rowKey] = { holder = holder, icons = {}, entries = {}, configured = {}, lines = 0 }
 end
 CD.rows = rows
 

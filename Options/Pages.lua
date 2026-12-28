@@ -585,7 +585,7 @@ local function RowActions(rowKey)
         if source == "catalogue" then
             -- Start a custom list from what is showing now.
             local list = {}
-            for _, entry in ipairs(CD.rows[rowKey].entries) do
+            for _, entry in ipairs(CD.rows[rowKey].configured) do
                 list[#list + 1] = CD.EntryKey(entry)
             end
             cfg().list = list
@@ -666,6 +666,12 @@ local function ItemControls(page, whichRow, Add, initialMode)
                 ns.Print(L["Enter a valid player buff spell ID."])
                 return
             end
+            if buff == CD.CRUSADER then
+                UI.Set("primary.showCrusader", true)
+                UI.SyncCurrent()
+                ns.Print(L["Crusader is tracked above Venom. No extra cooldown cell is needed."])
+                return
+            end
             -- A player aura has no reliable weapon-hand information.
             for _, entry in ipairs(CD.rows[whichRow()].entries) do
                 if entry.buff == buff then
@@ -718,7 +724,7 @@ local function RowSection(page, rowKey, title, single)
     end)
     page:Header(L["Equipment or item"], rowKey == "cdTop" and "items" or "bottomItems")
     ItemControls(page, function() return rowKey end, Add)
-    page:Note(L["Crusader appears only while Holy Strength is active. Both weapons share this tracker. Two separate buffs show two timers."])
+    page:Note(L["Crusader appears above Venom only while active. One proc is centred. Two separate buffs show side by side with independent timers."])
     page:Dropdown(L["Remove from this row"], { get = function() return nil end, set = function(key)
         local list, mode = TargetList()
         local removed = false
@@ -736,7 +742,7 @@ local function RowSection(page, rowKey, title, single)
         Rebuild()
     end }, function()
         local options = {}
-        for _, entry in ipairs(CD.rows[rowKey].entries) do
+        for _, entry in ipairs(CD.rows[rowKey].configured) do
             local key = CD.EntryKey(entry)
             options[#options + 1] = { key = key, name = EntryName(key) }
         end
@@ -760,12 +766,12 @@ UI.RegisterPage("buffs", function() return ns.L["CDM buffs"] end, function(page)
     local L = ns.L
     page:Header(L["Weapon enchants"])
     page:Toggle(L["Show Crusader above Venom"], "primary.showCrusader")
-    page:Note(L["Crusader appears only while Holy Strength is active. Both weapons share this tracker. Two separate buffs show two timers."])
+    page:Note(L["Crusader appears above Venom only while active. One proc is centred. Two separate buffs show side by side with independent timers."])
     page:Button(L["Venom position"], L["Open"], function()
         UI.ShowPageByKey("bars", "venom")
     end)
     page:Header(L["Equipment or item"])
-    page:Note(L["Choose your main hand, off hand or an item below. Extra monitors go to the selected cooldown row."])
+    page:Note(L["Select your main hand, off hand or item. Crusader stays above Venom. Other monitors go to the selected row."])
     local target = "cdTop"
     page:Dropdown(L["Add to row"], {
         get = function() return target end,
