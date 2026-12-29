@@ -41,6 +41,7 @@ ns.RegisterLocale("zhCN", {
     ["Miao Litter"] = "毛贼",
     ["Maozei · All-spec Rogue HUD for WoW Forever"] = "毛贼 · 无限服潜行者全天赋中央监控",
     ["Based on Miao Litter, an all-spec Druid HUD by Elspeth (@SOSO财高八抖)"] = "源自《猫砂》，原作为德鲁伊全天赋中央监控，作者 Elspeth（@SOSO财高八抖）",
+    ["Maozei: weapon buffs"] = "毛贼 · 武器增益设置",
     ["Quick settings"] = "快捷设置",
     ["Hover over the diagram or a label to highlight it. Click to open its settings. Dimmed parts are off."] = "悬停在示意图或右侧名称上，查看对应位置。点击可直接打开设置。灰暗的部分表示已关闭。",
     ["Crusader is now in Tracked buffs."] = "十字军已加入追踪增益效果。",

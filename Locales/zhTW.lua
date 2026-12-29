@@ -47,6 +47,7 @@ ns.RegisterLocale("zhTW", {
     ["WELCOME TO MAOZEI"] = "歡迎使用《毛賊》",
     ["Maozei is built for Assassination, Combat and Subtlety rogues. Choose the abilities and buffs to track in the game’s Cooldown Manager (CDM), then follow their remaining time with icons or timer bars. The panel also shows energy, combo points and the time left on Slice and Dice and Rupture."] = "《毛賊》為刺殺、戰鬥、敏銳三系盜賊打造。你可以在遊戲內建的冷卻管理器（CDM）裡選擇要監控的技能和增益效果，再用圖示或計時條追蹤剩餘時間。你也可以查看目前的能量、連擊點，以及切割與割裂的剩餘時間。",
     ["Pick a skin, then adjust the position, size, colour and order of each module. You can also assign custom voice alerts to individual abilities and use your own audio files to tell them apart."] = "想讓面板更順手？從內建的多款外觀裡挑一款，再按習慣調整各模組的位置、大小、顏色和排列順序。你還可以為不同技能設定專屬語音，選用自己的音訊檔案，讓關鍵提醒一聽就能分辨。",
+    ["Maozei: weapon buffs"] = "毛賊 · 武器增益設定",
     ["Quick settings"] = "快捷設定",
     ["Hover over the diagram or a label to highlight it. Click to open its settings. Dimmed parts are off."] = "將滑鼠移到示意圖或右側名稱上，查看對應位置。點擊可直接開啟設定。較暗的部分表示已關閉。",
     ["Crusader is now in Tracked buffs."] = "十字軍已加入追蹤增益效果。",

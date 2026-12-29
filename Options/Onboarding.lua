@@ -271,9 +271,51 @@ function ns.MissingTrackedSpells()
     return missing
 end
 
+-- The native spell picker has no equipment entries. Offer a separate addon
+-- shortcut alongside it without changing Blizzard's categories or saved data.
+local weaponShortcut
+local function AttachWeaponShortcut()
+    if weaponShortcut or ns.InCombat() then
+        return
+    end
+    local settings = rawget(_G, "CooldownViewerSettings")
+    if not (settings and settings.Show) then
+        return
+    end
+    local button = UI.Button(settings, ns.L["Maozei: weapon buffs"], 260, 32, function()
+        if not ns.InCombat() then
+            ns.OpenOptions("buffs")
+        end
+    end)
+    button:SetPoint("TOP", settings, "BOTTOM", 0, -5)
+    button:SetClampedToScreen(true)
+    local main = button:CreateTexture(nil, "ARTWORK")
+    main:SetPoint("LEFT", button, "LEFT", 6, 0)
+    main:SetSize(24, 24)
+    local off = button:CreateTexture(nil, "ARTWORK")
+    off:SetPoint("RIGHT", button, "RIGHT", -6, 0)
+    off:SetSize(24, 24)
+    local function UpdateWeapons()
+        main:SetTexture(GetInventoryItemTexture("player", 16))
+        off:SetTexture(GetInventoryItemTexture("player", 17))
+    end
+    button:SetScript("OnShow", UpdateWeapons)
+    ns.On("PLAYER_EQUIPMENT_CHANGED", UpdateWeapons)
+    weaponShortcut = button
+    UpdateWeapons()
+end
+ns.On("PLAYER_LOGIN", AttachWeaponShortcut)
+ns.On("ADDON_LOADED", function()
+    if ns.ready and not weaponShortcut then
+        AttachWeaponShortcut()
+    end
+end)
+ns.On("PLAYER_REGEN_ENABLED", AttachWeaponShortcut)
+
 local function OpenCooldownSettings()
     local settings = rawget(_G, "CooldownViewerSettings")
     if settings and settings.Show and not ns.InCombat() then
+        ns.Try("Weapon buffs shortcut", AttachWeaponShortcut)
         pcall(settings.Show, settings)
         return true
     end
