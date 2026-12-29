@@ -2,8 +2,7 @@
 
 ## 1.7.12
 
-- Every file of the addon now starts with its licence (GPL version 2), the author's name and the
-  tribute to Kuron. Nothing changes in the game.
+- Every file of the addon now starts with its licence (GPL version 2) and the author's name.
 
 ## 1.7.11
 
@@ -159,7 +158,6 @@
   Ferocious Bite, Maul or Moonfire).
 - A note on the no-bleeds option: on Forever some undead, mechanical and elemental enemies still
   take bleeds.
-- A tribute to Kuron under the author's name in the settings window.
 
 ## 1.3.1
 

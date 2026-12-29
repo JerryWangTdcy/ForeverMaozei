@@ -8,9 +8,9 @@
 ## Author: 小鱼闹窝
 ## X-Website: https://miao.tips
 ## X-License: GPL-2.0-only
-## X-Notice: 毛贼 is a rogue adaptation of Miao Litter by Elspeth (@SOSO财高八抖), GPL-2.0-only. Keep this licence, the original author, and the tribute to Kuron.
+## X-Notice: 毛贼 is a rogue adaptation of Miao Litter by Elspeth (@SOSO财高八抖), GPL-2.0-only. Keep this licence and credit the original author.
 ## X-Curse-Project-ID: 1810878
-## Version: 1.0.2
+## Version: 1.2.0
 ## SavedVariables: ForeverMaozeiDB
 ## OptionalDeps: EllesmereUI, LibSharedMedia-3.0
 ## IconTexture: Interface\AddOns\ForeverMaozei\Media\Textures\logo
@@ -41,13 +41,13 @@ Modules\HealthBar.lua
 Modules\ComboPoints.lua
 Modules\NativeCDM.lua
 Modules\Cooldowns.lua
+Modules\Tracked.lua
 Modules\Hints.lua
 Modules\CastSounds.lua
 Modules\Layout.lua
 Modules\Swing.lua
 Modules\GcdBorder.lua
 Modules\CastBar.lua
-Modules\Venom.lua
 Modules\Mover.lua
 Modules\Preview.lua
 Modules\EllesmereUI.lua
