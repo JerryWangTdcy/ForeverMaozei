@@ -57,6 +57,59 @@ local POISON_GREY = { 0.45, 0.45, 0.45, 1 }
 local POISON_RED = { 1, 0.22, 0.18, 1 }
 local FLASH_PERIOD = 1.2
 
+local POISON_NAMES = {
+    instant = "Instant Poison",
+    deadly = "Deadly Poison",
+    crippling = "Crippling Poison",
+    mindNumbing = "Mind-numbing Poison",
+    wound = "Wound Poison",
+}
+local RANK_SUFFIX = { [2] = " II", [3] = " III", [4] = " IV", [5] = " V", [6] = " VI" }
+
+-- Family, rank, recipe spell and item, in the order of the in-game Poisons menu.
+local POISON_RANKS = {
+    { "instant", 6, 11343, 8928 },
+    { "wound", 4, 13230, 10922 },
+    { "deadly", 4, 11358, 8985 },
+    { "instant", 5, 11342, 8927 },
+    { "mindNumbing", 3, 11400, 9186 },
+    { "crippling", 2, 3421, 3776 },
+    { "wound", 3, 13229, 10921 },
+    { "deadly", 3, 11357, 8984 },
+    { "instant", 4, 11341, 8926 },
+    { "wound", 2, 13228, 10920 },
+    { "deadly", 2, 2837, 2893 },
+    { "mindNumbing", 2, 8694, 6951 },
+    { "instant", 3, 8691, 6950 },
+    { "wound", 1, 13220, 10918 },
+    { "deadly", 1, 2835, 2892 },
+    { "instant", 2, 8687, 6949 },
+    { "mindNumbing", 1, 5763, 5237, "Mind-numbing Balm" },
+    { "crippling", 1, 3420, 3775 },
+    { "instant", 1, 8681, 6947 },
+}
+
+local ranksByFamily, itemByKey = {}, {}
+for _, rank in ipairs(POISON_RANKS) do
+    local family, itemID = rank[1], rank[4]
+    local ranks = ranksByFamily[family] or {}
+    ranks[#ranks + 1] = rank
+    ranksByFamily[family] = ranks
+    itemByKey["item:" .. itemID] = itemID
+end
+
+function Poisons.Choices()
+    local options, L = {}, ns.L
+    for _, choice in ipairs(POISON_RANKS) do
+        local family, rank, _, itemID, label = unpack(choice)
+        options[#options + 1] = {
+            key = "item:" .. itemID,
+            name = L[label or POISON_NAMES[family]] .. (RANK_SUFFIX[rank] or ""),
+        }
+    end
+    return options
+end
+
 -- SpellItemEnchantment ID (and, where the record points at one, its effect spell) to the
 -- item that was used. The icon is read from that item, so each stone keeps its own picture.
 -- Weightstones share the slot with sharpening stones.
@@ -172,6 +225,102 @@ local function Plain(value)
         return nil
     end
     return value
+end
+
+local function ReadRecipe(spellID)
+    if C_TradeSkillUI and C_TradeSkillUI.GetRecipeInfo then
+        local ok, recipe = pcall(C_TradeSkillUI.GetRecipeInfo, spellID)
+        if ok and type(Plain(recipe)) == "table" then
+            return recipe
+        end
+    end
+end
+
+local function RecipeLearned(spellID, recipe)
+    return (recipe and Plain(recipe.learned) == true) or ns.Spells.PlayerHas(spellID)
+end
+
+local function InBags(itemID)
+    local getCount = C_Item and C_Item.GetItemCount or GetItemCount
+    local count = getCount and Plain(getCount(itemID, false))
+    return type(count) == "number" and count > 0
+end
+
+local function SelectPoison(setting)
+    local key = ns.db.primary[setting]
+    local selected = itemByKey[key]
+    if selected then
+        return selected
+    end
+    -- Each family's ranks appear highest first in the menu. Old selections outside
+    -- the menu use that hand's normal default.
+    local ranks = ranksByFamily[key] or ranksByFamily[ns.DEFAULTS.primary[setting]]
+    local inBags
+    for _, rank in ipairs(ranks) do
+        local recipeID, itemID = rank[3], rank[4]
+        if RecipeLearned(recipeID, ReadRecipe(recipeID)) then
+            return itemID
+        end
+        -- The bags can provide a usable rank when recipe data is unavailable.
+        if not inBags and InBags(itemID) then
+            inBags = itemID
+        end
+    end
+    return inBags or ranks[#ranks][4]
+end
+
+function Poisons.SelectedRank(setting)
+    return "item:" .. SelectPoison(setting)
+end
+
+local function ClickPoisonEnabled()
+    return ns.db and ns.db.primary.poisonClick and not ns.InCombat()
+        and not ns.unlocked and not ns.Forms.IsPreview()
+end
+
+local function PoisonButton(icon, slot, setting)
+    -- Forever's insecure action button executes protected actions only out of combat
+    -- without making the poison icon or the movable HUD a protected frame.
+    local button = CreateFrame("Button", nil, icon, "InsecureActionButtonTemplate")
+    button:SetAllPoints(icon)
+    button:RegisterForClicks("LeftButtonUp")
+    button:SetAttribute("useOnKeyDown", false)
+    button:SetAttribute("type1", "item")
+    button:SetScript("PreClick", function(self)
+        if ns.InCombat() then
+            return
+        end
+        self:SetAttribute("item1", nil)
+        self:SetAttribute("target-slot1", nil)
+        if not ClickPoisonEnabled() or not icon:IsVisible() or GetCursorInfo() or SpellIsTargeting() then
+            return
+        end
+        if not Plain(GetInventoryItemID("player", slot)) then
+            ns.Print(ns.L["Equip a weapon in that hand first."])
+            return
+        end
+        local itemID = SelectPoison(setting)
+        if not InBags(itemID) then
+            ns.Print(ns.L["The selected poison is not in your bags."])
+            return
+        end
+        self:SetAttribute("item1", "item:" .. itemID)
+        self:SetAttribute("target-slot1", slot)
+    end)
+    return button
+end
+
+local mainClick, offClick
+local function RefreshPoisonButtons(event)
+    local enabled = event ~= "PLAYER_REGEN_DISABLED" and ClickPoisonEnabled()
+    if enabled and not mainClick then
+        mainClick = PoisonButton(mainIcon, INVSLOT_MAINHAND or 16, "mainHandPoison")
+        offClick = PoisonButton(offIcon, INVSLOT_OFFHAND or 17, "offHandPoison")
+    end
+    if mainClick then
+        mainClick:SetShown(enabled and true or false)
+        offClick:SetShown(enabled and true or false)
+    end
 end
 
 -- A sharpening stone never carries charges. A positive charge count is a poison whose enchant
@@ -657,6 +806,7 @@ function Poisons:Refresh()
     offIcon:ClearAllPoints()
     mainIcon:SetPoint("RIGHT", primary, "LEFT", -GAP, 0)
     offIcon:SetPoint("LEFT", primary, "RIGHT", GAP, 0)
+    RefreshPoisonButtons()
     Update()
 end
 
@@ -674,6 +824,9 @@ driver:SetScript("OnUpdate", function(_, dt)
 end)
 
 function Poisons:OnEnable()
+    ns.On("PLAYER_REGEN_DISABLED", RefreshPoisonButtons)
+    ns.On("PLAYER_REGEN_ENABLED", RefreshPoisonButtons)
+    ns.Listen("UNLOCK_CHANGED", RefreshPoisonButtons)
     ns.On("PLAYER_EQUIPMENT_CHANGED", Update)
     ns.On("GET_ITEM_INFO_RECEIVED", Update)
     ns.OnUnit("UNIT_INVENTORY_CHANGED", Update)

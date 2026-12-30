@@ -263,6 +263,9 @@ UI.RegisterPage("welcome", function() return ns.L["Welcome"] end, function(page)
     page:Header(L["Quick settings"])
     page:Note(L["Hover over the diagram or a label to highlight it. Click to open its settings. Dimmed parts are off."])
     HudMap(page)
+    page:Button(L["Poison setup"], L["Open"], function()
+        UI.ShowPageByKey("bars", "poisons")
+    end)
     page:Header(L["MAKE IT YOURS"])
     page:Note(L["Miao Litter is made to be shaped by you. Almost everything can be switched on or off, moved, resized, recoloured and restyled: bars, points, icons, borders, fonts, colours, even which forms are counted. Pick a theme and a layout to start, then fiddle to your heart's content."])
     page:Header(L["WHERE TO START"])
@@ -392,6 +395,18 @@ UI.RegisterPage("bars", function() return ns.L["Resource Bars"] end, function(pa
     page:Toggle(L["Smooth fill"], "primary.smooth")
 
     page:Header(L["POISONS"], "poisons")
+    page:Toggle(L["Click to apply poison"], "primary.poisonClick",
+        L["Click the left or right HUD icon out of combat to poison that weapon while the HUD is locked."])
+    local Poisons = ns.modules.Poisons
+    local rankTip = L["Choose a specific rank. The default follows the highest learned rank for that hand's poison."]
+    local function PoisonDropdown(label, setting)
+        page:Dropdown(L[label], {
+            get = function() return Poisons.SelectedRank(setting) end,
+            set = function(key) UI.Set("primary." .. setting, key) end,
+        }, Poisons.Choices, rankTip)
+    end
+    PoisonDropdown("Default main-hand poison", "mainHandPoison")
+    PoisonDropdown("Default off-hand poison", "offHandPoison")
     page:Toggle(L["Flash when a poison is missing"], "primary.poisonFlash",
         L["A hand with no charges left, no time left, or no poison turns grey, with a red edge, a mark and the word under it. On: the edge pulses. Off: the edge stays lit."])
 

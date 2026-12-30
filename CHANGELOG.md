@@ -1,5 +1,21 @@
 # Changelog
 
+## 1.2.1
+
+### 一键上毒与毒药设置
+
+- 一键上毒默认开启。脱战且 HUD 锁定时，点击左侧毒药图标给主手上毒，点击右侧图标给副手上毒。
+- 欢迎页新增毒药快捷设置入口。主手默认速效毒药，副手默认致命毒药，优先使用已学会的最高等级。
+- 主副手下拉菜单按游戏内制毒列表的名称和顺序列出 19 项，不含致盲粉。可为每只手指定固定等级。
+
+---
+
+### Click-to-Apply Poisons and Poison Setup
+
+- Click-to-apply is enabled by default. Out of combat with the HUD locked, click the left poison icon for the main hand or the right icon for the off hand.
+- Added a Poison Setup shortcut to the Welcome page. The main hand defaults to Instant Poison and the off hand to Deadly Poison, prioritizing the highest learned rank.
+- Both dropdowns list the 19 weapon poisons in the in-game crafting menu's order, with Blinding Powder omitted. Each hand can use a specific rank.
+
 ## 1.1.0
 
 - 修复鬼魅攻击增益与技能冷却倒计时重叠的问题。绞喉或伏击消耗增益后，图标切回技能冷却。
