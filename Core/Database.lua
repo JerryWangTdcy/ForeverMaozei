@@ -129,6 +129,9 @@ ns.DEFAULTS = {
         whetstone = true, -- sharpening-stone icons on the outer top corner of each poison
         showCrusader = true,
         poisonFlash = true, -- missing poison: the red edge pulses; off keeps it lit
+        poisonClick = true,
+        mainHandPoison = "instant",
+        offHandPoison = "deadly",
     },
     -- The thin row under the main bar. Its height is the same in every form; what it holds is
     -- decided by `mana` and `energy` below.
