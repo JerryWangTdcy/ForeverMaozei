@@ -239,7 +239,7 @@ local function HudMap(page)
         local enabled = {
             timerBars = db.bars.enabled,
             buffs = db.buffs.enabled, rotation = db.hints.enabled,
-            energy = db.primary.enabled, poisons = db.primary.enabled,
+            energy = db.primary.enabled, poisons = db.primary.enabled and db.primary.poisonWatch,
             combo = db.combo.enabled, swing = db.swing.enabled,
             health = db.health.enabled, castbar = db.castbar.enabled,
         }
@@ -265,6 +265,9 @@ UI.RegisterPage("welcome", function() return ns.L["Welcome"] end, function(page)
     HudMap(page)
     page:Button(L["Poison setup"], L["Open"], function()
         UI.ShowPageByKey("bars", "poisons")
+    end)
+    page:Button(L["Sharpening stone setup"], L["Open"], function()
+        UI.ShowPageByKey("bars", "whetstones")
     end)
     page:Header(L["MAKE IT YOURS"])
     page:Note(L["Miao Litter is made to be shaped by you. Almost everything can be switched on or off, moved, resized, recoloured and restyled: bars, points, icons, borders, fonts, colours, even which forms are counted. Pick a theme and a layout to start, then fiddle to your heart's content."])
@@ -383,6 +386,67 @@ UI.RegisterPage("appearance", function() return ns.L["Appearance"] end, function
 end)
 
 ---------------------------------------------------------------------------------------------------
+local WeaponTextPositions = Choices(
+    "default", "Default position",
+    "insideTop", "Inside top edge", "insideBottom", "Inside bottom edge",
+    "insideLeft", "Inside left edge", "insideRight", "Inside right edge",
+    "outsideTop", "Above the icon", "outsideBottom", "Below the icon",
+    "outsideLeft", "Left of the icon", "outsideRight", "Right of the icon")
+
+local function WeaponDisplayOptions(page, group)
+    local L = ns.L
+    local defaults = ns.DEFAULTS[group]
+    local labelsPath = group .. ".labels."
+    if defaults.size then
+        local minSize, maxSize = unpack(ns.modules.Poisons.stoneSizeRange)
+        page:Slider(L["Icon size"], group .. ".size", minSize, maxSize, 1, "%d")
+    end
+    page:Button(L["Move icons"], L["Unlock"], function()
+        ns.SetUnlocked(true)
+    end, L["Drag either icon to move it independently, then lock the HUD."])
+    page:Button(L["Reset icon positions"], L["Reset"], function()
+        UI.Set(group .. ".main", ns.DeepCopy(defaults.main))
+        UI.Set(group .. ".off", ns.DeepCopy(defaults.off))
+    end)
+    page:Dropdown(L["Label font"], labelsPath .. "font", function()
+        local fonts = ns.Media.FontOptions()
+        table.insert(fonts, 1, { key = "auto", name = L["HUD and game fonts"] })
+        return fonts
+    end)
+
+    local boxes = {}
+    local function Label(key, position, size, color, text, tip)
+        local path = labelsPath .. key .. "."
+        if text then
+            local _, box = page:TextField(L[text], function() return UI.Get(path .. "text") end,
+                function(value) UI.Set(path .. "text", value) end, L[tip])
+            box:SetMaxLetters(80)
+            boxes[#boxes + 1] = box
+        end
+        page:Dropdown(L[position], path .. "position", WeaponTextPositions)
+        page:Slider(L[size], path .. "size", 6, 36, 1, "%d")
+        if color then page:Color(L[color], path .. "color", true) end
+    end
+    local poison = group == "poisonDisplay"
+    Label("missing", "Missing effect text position", "Missing effect font size", "Missing effect text colour",
+        "Missing effect text", "Use {default} for the original message. Leave blank to hide.")
+    Label("timer", "Countdown text position", "Countdown font size", "Countdown text colour")
+    if poison then
+        Label("charges", "Charge count position", "Charge count font size", "Charge count colour")
+        page:Color(L["Low charge colour"], labelsPath .. "charges.lowColor", true)
+        Label("mark", "Warning mark position", "Warning mark font size", nil, "Warning mark", "Leave blank to hide.")
+    end
+    local resetLabel = defaults.size and "Reset icon size and text style" or "Reset text and font"
+    page:Button(L[resetLabel], L["Reset"], function()
+        for _, box in ipairs(boxes) do
+            if box:HasFocus() then box:ClearFocus() end
+        end
+        if defaults.size then UI.Set(group .. ".size", defaults.size) end
+        UI.Set(group .. ".labels", ns.DeepCopy(defaults.labels))
+        page:Sync()
+    end)
+end
+
 UI.RegisterPage("bars", function() return ns.L["Resource Bars"] end, function(page)
     local L = ns.L
     page:Header(L["MAIN BAR"], "energy")
@@ -395,24 +459,40 @@ UI.RegisterPage("bars", function() return ns.L["Resource Bars"] end, function(pa
     page:Toggle(L["Smooth fill"], "primary.smooth")
 
     page:Header(L["POISONS"], "poisons")
+    page:Toggle(L["Watch weapon poisons"], "primary.poisonWatch")
     page:Toggle(L["Click to apply poison"], "primary.poisonClick",
-        L["Click the left or right HUD icon out of combat to poison that weapon while the HUD is locked."])
+        L["Out of combat with the HUD locked, click the poison icon for the hand you want to coat."])
     local Poisons = ns.modules.Poisons
     local rankTip = L["Choose a specific rank. The default follows the highest learned rank for that hand's poison."]
-    local function PoisonDropdown(label, setting)
+    local function PoisonDropdown(label, setting, rightClick)
         page:Dropdown(L[label], {
             get = function() return Poisons.SelectedRank(setting) end,
             set = function(key) UI.Set("primary." .. setting, key) end,
-        }, Poisons.Choices, rankTip)
+        }, function() return Poisons.Choices(rightClick) end, not rightClick and rankTip or nil)
     end
-    PoisonDropdown("Default main-hand poison", "mainHandPoison")
-    PoisonDropdown("Default off-hand poison", "offHandPoison")
+    PoisonDropdown("Main-hand poison (left click)", "mainHandPoison")
+    PoisonDropdown("Off-hand poison (left click)", "offHandPoison")
+    page:Toggle(L["Use separate poisons for left and right clicks"], "primary.poisonRightClick",
+        L["Right-click each hand's poison icon to apply the poison selected below."])
+    PoisonDropdown("Main-hand poison (right click)", "mainHandRightPoison", true)
+    PoisonDropdown("Off-hand poison (right click)", "offHandRightPoison", true)
     page:Toggle(L["Flash when a poison is missing"], "primary.poisonFlash",
-        L["A hand with no charges left, no time left, or no poison turns grey, with a red edge, a mark and the word under it. On: the edge pulses. Off: the edge stays lit."])
+        L["When the poison is missing or spent, its icon turns grey and shows a red border. Turn this on to make the border pulse."])
+    WeaponDisplayOptions(page, "poisonDisplay")
 
-    page:Header(L["SHARPENING STONES"])
+    page:Header(L["SHARPENING STONES"], "whetstones")
     page:Toggle(L["Watch sharpening stones"], "primary.whetstone",
-        L["The main-hand stone sits on the top-left corner of the left poison, the off-hand stone on the top-right corner of the right poison. The icon is the stone on that weapon, and the time left sits above it. With no stone the icon dims and reads as missing."])
+        L["By default, the stone icons sit on the outer corners of the poison icons. Each shows the effect on its weapon and the time remaining."])
+    page:Toggle(L["Click to apply a sharpening stone"], "primary.whetstoneClick",
+        L["Out of combat with the HUD locked, click the stone icon for the hand you want to sharpen. Keep the stone icons visible to use this shortcut."])
+    local stoneTip = L["Choose a stone for this hand. Regular sharpening stones are for sharp weapons, and weightstones are for blunt weapons."]
+    page:Dropdown(L["Main-hand stone (left click)"], "primary.mainHandStone", Poisons.StoneChoices, stoneTip)
+    page:Dropdown(L["Off-hand stone (left click)"], "primary.offHandStone", Poisons.StoneChoices, stoneTip)
+    page:Toggle(L["Use separate stones for left and right clicks"], "primary.whetstoneRightClick",
+        L["Right-click each hand's stone icon to apply the stone selected below."])
+    page:Dropdown(L["Main-hand stone (right click)"], "primary.mainHandRightStone", Poisons.StoneChoices, stoneTip)
+    page:Dropdown(L["Off-hand stone (right click)"], "primary.offHandRightStone", Poisons.StoneChoices, stoneTip)
+    WeaponDisplayOptions(page, "stoneDisplay")
 
     page:Header(L["SWING TIMER"], "swing")
     page:Note(L["Two lines: main hand on top, off hand below. Each fills until that weapon swings."])
@@ -691,10 +771,12 @@ local function RowSection(page, rowKey, title, single)
     local L = ns.L
     local CD = ns.modules.Cooldowns
     local Add, TargetList, Rebuild, cfg = RowActions(rowKey)
-    page:Header(title)
+    local section = rowKey == "cdTop" and "items" or "bottomItems"
+    page:Header(title, section)
     page:Toggle(L["Show this row"], rowKey .. ".enabled")
     page:Dropdown(L["Source"], rowKey .. ".source", Choices("auto", "Automatic", "native", "Game's Cooldown Manager", "custom", "My own list"),
         L["Automatic uses the game's Cooldown Manager when it can be read (Essential for the top row, Utility for the bottom row) and a built-in druid list otherwise."])
+    ItemControls(page, function() return rowKey end, Add)
     page:Slider(L["Icon size"], rowKey .. ".size", 14, 72, 1, "%d")
     page:Slider(L["Gap"], rowKey .. ".gap", 0, 12, 1, "%d")
     if not single then
@@ -724,8 +806,6 @@ local function RowSection(page, rowKey, title, single)
         end
         return options
     end)
-    page:Header(L["Equipment or item"], rowKey == "cdTop" and "items" or "bottomItems")
-    ItemControls(page, function() return rowKey end, Add)
     page:Dropdown(L["Remove from this row"], { get = function() return nil end, set = function(key)
         local list, mode = TargetList()
         local removed = false

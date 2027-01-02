@@ -127,11 +127,45 @@ ns.DEFAULTS = {
         spark = true,
         smooth = true,
         whetstone = true, -- sharpening-stone icons on the outer top corner of each poison
+        whetstoneClick = true,
+        whetstoneRightClick = false,
+        mainHandStone = "none",
+        offHandStone = "none",
+        mainHandRightStone = "none",
+        offHandRightStone = "none",
         showCrusader = true,
+        poisonWatch = true,
         poisonFlash = true, -- missing poison: the red edge pulses; off keeps it lit
         poisonClick = true,
+        poisonRightClick = false,
         mainHandPoison = "instant",
         offHandPoison = "deadly",
+        mainHandRightPoison = "none",
+        offHandRightPoison = "none",
+    },
+    poisonDisplay = {
+        main = { x = 0, y = 0, saved = false },
+        off = { x = 0, y = 0, saved = false },
+        labels = {
+            font = "auto",
+            missing = { text = "{default}", size = 13, position = "outsideBottom", color = { 1, 0.22, 0.18, 1 } },
+            mark = { text = "!", size = 16, position = "default" },
+            timer = { size = 10, position = "outsideBottom", color = { 1, 0.85, 0.2, 1 } },
+            charges = {
+                size = 12, position = "default",
+                color = { 1, 1, 1, 1 }, lowColor = { 1, 0.25, 0.2, 1 },
+            },
+        },
+    },
+    stoneDisplay = {
+        size = 16,
+        main = { x = 0, y = 0, saved = false },
+        off = { x = 0, y = 0, saved = false },
+        labels = {
+            font = "auto",
+            missing = { text = "{default}", size = 9, position = "outsideTop", color = { 1, 0.78, 0.25, 1 } },
+            timer = { size = 9, position = "outsideTop", color = { 1, 1, 1, 1 } },
+        },
     },
     -- The thin row under the main bar. Its height is the same in every form; what it holds is
     -- decided by `mana` and `energy` below.
