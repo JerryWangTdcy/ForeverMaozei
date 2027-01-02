@@ -1,5 +1,21 @@
 # Changelog
 
+## 1.2.2
+
+### Weapon coatings and item monitoring
+
+- Added click-to-apply sharpening stones and weightstones. Poisons and stones each support separate left- and right-click assignments for the main hand and off hand.
+- The four weapon icons can be moved independently. Stone icon size and label styling are adjustable, with reset controls. Poison monitoring can be switched off independently.
+- Moved equipment and item monitoring into the corresponding top or bottom cooldown row settings.
+
+---
+
+### 武器涂层与物品监控
+
+- 新增一键磨刀，支持磨刀石和平衡石。主副手的毒药和磨刀石均可分别设置鼠标左键、右键使用的物品。
+- 四个武器图标支持独立拖动。磨刀石图标尺寸及文字样式可调整和重置，毒药监控可独立关闭。
+- 装备和物品监控设置并入对应的上排或下排冷却栏。
+
 ## 1.2.1
 
 ### 一键上毒与毒药设置

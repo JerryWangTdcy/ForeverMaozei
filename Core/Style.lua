@@ -142,10 +142,10 @@ function Style.Inset(region, frame, thickness)
     region:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", -thickness, thickness)
 end
 
--- Font for numbers (the player's choice) or, with `text` true, for words in the client language.
-function Style.SetFont(fontString, size, text)
+-- Use the requested font, or the HUD number font and the client font for words.
+function Style.SetFont(fontString, size, text, font)
     local style = ns.db.style
-    local path = text and ns.Media.TextFont() or ns.Media.Font(style.font)
+    local path = font and ns.Media.Font(font) or (text and ns.Media.TextFont() or ns.Media.Font(style.font))
     local flags = style.fontOutline or ""
     local ok = pcall(fontString.SetFont, fontString, path, size, flags)
     if not ok or not fontString:GetFont() then

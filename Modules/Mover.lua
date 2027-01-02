@@ -38,7 +38,7 @@ end
 local Mover = ns.NewModule("Mover")
 ns.unlocked = false
 
-local function MakeHandle(target, caption, key)
+local function MakeHandle(target, caption, key, screenPosition, labelOffset)
     local handle = CreateFrame("Frame", nil, UIParent)
     handle:SetFrameStrata(key and "FULLSCREEN_DIALOG" or "DIALOG")
     handle:EnableMouse(true)
@@ -49,16 +49,25 @@ local function MakeHandle(target, caption, key)
     fill:SetTexture("Interface\\Buttons\\WHITE8X8")
     fill:SetAllPoints(handle)
     if key then
-        -- Show the full reserved footprint, including unused timer rows.
+        -- Outline the draggable footprint.
         ns.UI.Border(handle, 1, 0.72, 0.34, 0.95)
     end
     local label = handle:CreateFontString(nil, "OVERLAY")
-    label:SetPoint("BOTTOM", handle, "TOP", 0, 4)
-    local coords = handle:CreateFontString(nil, "OVERLAY")
-    coords:SetPoint("TOP", handle, "BOTTOM", 0, -4)
+    local coords
+    if labelOffset and labelOffset < 0 then
+        label:SetPoint("TOP", handle, "BOTTOM", 0, labelOffset)
+    else
+        label:SetPoint("BOTTOM", handle, "TOP", 0, labelOffset or 4)
+    end
+    if not labelOffset then
+        coords = handle:CreateFontString(nil, "OVERLAY")
+        coords:SetPoint("TOP", handle, "BOTTOM", 0, -4)
+    end
 
     local function Display(x, y)
-        coords:SetText(string.format("x %d   y %d", ns.Round(x), ns.Round(y)))
+        if coords then
+            coords:SetText(string.format("x %d   y %d", ns.Round(x), ns.Round(y)))
+        end
     end
 
     local function Position()
@@ -78,10 +87,12 @@ local function MakeHandle(target, caption, key)
         moving = true
         target:SetMovable(true)
         target:StartMoving()
-        handle:SetScript("OnUpdate", function()
-            local x, y = Position()
-            if x then Display(x, y) end
-        end)
+        if coords then
+            handle:SetScript("OnUpdate", function()
+                local x, y = Position()
+                if x then Display(x, y) end
+            end)
+        end
     end)
 
     local function Stop()
@@ -92,7 +103,7 @@ local function MakeHandle(target, caption, key)
         target:SetMovable(false)
         if target.SetUserPlaced then target:SetUserPlaced(false) end
         if key then
-            local screen = ns.db[key].screen
+            local screen = screenPosition()
             local x, y = Position()
             if x then
                 screen.x, screen.y, screen.saved = x, y, true
@@ -115,7 +126,7 @@ local function MakeHandle(target, caption, key)
         fill:SetVertexColor(r, g, b, key and 0.06 or 0.18)
         label:SetFont(ns.Media.TextFont(), 12, "OUTLINE")
         label:SetText(ns.L[caption])
-        coords:SetFont(ns.Media.TextFont(), 11, "OUTLINE")
+        if coords then coords:SetFont(ns.Media.TextFont(), 11, "OUTLINE") end
     end)
     handle.Display = Display
     return handle
@@ -123,6 +134,8 @@ end
 
 local handle = MakeHandle(ns.hud, "Drag to move. /mao lock when done.")
 local trackers = {}
+local weaponMovers = {}
+local fighting = false
 
 local function Fit()
     local hud, layout = ns.hud, ns.modules.Layout
@@ -147,6 +160,15 @@ function Mover:Refresh()
         mover:SetShown(show)
         if show then mover.Display(cfg.screen.x, cfg.screen.y) end
     end
+    local moveWeapons = unlocked and not fighting and not ns.InCombat()
+    local hudStrata = ns.hud:GetFrameStrata() or "MEDIUM"
+    for _, entry in ipairs(weaponMovers) do
+        local icon, mover = entry.icon, entry.mover
+        local show = moveWeapons and icon:IsShown()
+        icon:SetFrameStrata(show and "FULLSCREEN_DIALOG" or hudStrata)
+        mover:SetFrameLevel(icon:GetFrameLevel() + 10)
+        mover:SetShown(show)
+    end
 end
 
 function ns.SetUnlocked(unlocked)
@@ -162,11 +184,27 @@ end
 function Mover:OnEnable()
     for key, block in pairs(ns.modules.Tracked.blocks) do
         local caption = key == "buffs" and "Tracked buffs" or "Tracked bars"
-        local mover = MakeHandle(block.anchor, caption, key)
+        local mover = MakeHandle(block.anchor, caption, key, function() return ns.db[key].screen end)
         mover:SetAllPoints(block.anchor)
         mover:SetFrameLevel(handle:GetFrameLevel() + 1)
         trackers[key] = mover
     end
+    for _, placement in ipairs(ns.modules.Poisons.placements) do
+        local group, hand = placement.group, placement.hand
+        local mover = MakeHandle(placement.anchor, placement.caption, group, function()
+            return ns.db[group][hand]
+        end, group == "stoneDisplay" and 16 or -16)
+        mover:SetAllPoints(placement.anchor)
+        weaponMovers[#weaponMovers + 1] = { icon = placement.icon, mover = mover }
+    end
+    ns.On("PLAYER_REGEN_DISABLED", function()
+        fighting = true
+        if ns.unlocked then Mover:Refresh() end
+    end)
+    ns.On("PLAYER_REGEN_ENABLED", function()
+        fighting = false
+        Mover:Refresh()
+    end)
     ns.Listen("LAYOUT_APPLIED", function()
         if ns.unlocked then Fit() end
     end)

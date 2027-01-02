@@ -30,12 +30,11 @@
 -- Fingerprint: MiaoLitter-Elspeth-GPL2
 -- ================================================================================================
 -- Weapon poisons beside the energy bar: main hand on the left, off hand on the right.
--- The icons stay up. Charges sit on the icon; the time left sits under it. With no charges
--- left, or no time left, or no poison at all, the icon turns grey, gains a red edge and a
--- mark, and the line under it reads "apply poison" in red, with no plate. primary.poisonFlash
--- pulses that edge; off leaves it lit.
--- Sharpening stones, when primary.whetstone is on, sit on the outer top corner of each
--- poison: top-left of the main-hand icon, top-right of the off-hand icon. The icon
+-- By default charges sit on the poison icon and time left sits below it.
+-- A missing or spent poison greys the icon and shows a red edge and the configured warning.
+-- primary.poisonFlash pulses the red edge.
+-- By default the stones sit on the outer top corners of the poison icons. Each icon
+-- can be dragged independently while the HUD is unlocked. The icon
 -- is that stone's item (asked of the client), and the time left sits above it. A hand with
 -- no stone shows a dim icon and "no stone" instead. A stone is a temporary enchant. A poison
 -- on the same hand is reported as an imbue, so both have to be read or the poison looks missing.
@@ -48,7 +47,8 @@ local Poisons = ns.NewModule("Poisons")
 local Style = ns.Style
 
 local SIZE = 32
-local STONE_SIZE = 16
+local STONE_SIZE_RANGE = { 8, 48 }
+Poisons.stoneSizeRange = STONE_SIZE_RANGE
 local GAP = 4
 local MISSING_STONE = 135249 -- Rough Sharpening Stone, the empty-hand marker
 local FALLBACK_POISON = 132273 -- Instant Poison, until that hand has had a real one
@@ -98,8 +98,11 @@ for _, rank in ipairs(POISON_RANKS) do
     itemByKey["item:" .. itemID] = itemID
 end
 
-function Poisons.Choices()
+function Poisons.Choices(allowNone)
     local options, L = {}, ns.L
+    if allowNone then
+        options[1] = { key = "none", name = L["No poison selected"] }
+    end
     for _, choice in ipairs(POISON_RANKS) do
         local family, rank, _, itemID, label = unpack(choice)
         options[#options + 1] = {
@@ -110,37 +113,42 @@ function Poisons.Choices()
     return options
 end
 
--- SpellItemEnchantment ID (and, where the record points at one, its effect spell) to the
--- item that was used. The icon is read from that item, so each stone keeps its own picture.
--- Weightstones share the slot with sharpening stones.
-local STONE_ITEM = {
-    [40] = 2862, [2828] = 2862, -- Rough Sharpening Stone, +2
-    [13] = 2863, [2829] = 2863, -- Coarse Sharpening Stone, +3
-    [14] = 2871, [2830] = 2871, -- Heavy Sharpening Stone, +4
-    [483] = 7964, [9900] = 7964, -- Solid Sharpening Stone, +6
-    [1643] = 12404, [16138] = 12404, -- Dense Sharpening Stone, +8
-    [2506] = 18262, [22755] = 18262, [22756] = 18262, -- Elemental Sharpening Stone, +2% crit
-    [2684] = 23122, [28891] = 23122, [28893] = 23122, -- Consecrated Sharpening Stone
-    [7098] = 211845, [430391] = 211845, [430392] = 211845, -- Blackfathom Sharpening Stone
-    [19] = 3239, [3112] = 3239, -- Rough Weightstone, +2
-    [20] = 3240, [3113] = 3240, -- Coarse Weightstone, +3
-    [21] = 3241, [3114] = 3241, -- Heavy Weightstone, +4
-    [484] = 7965, [9903] = 7965, -- Solid Weightstone, +6
-    [1703] = 12643, [16622] = 12643, -- Dense Weightstone, +8
+-- Selectable stones in menu order. Enchants may be reported by enchant ID or effect spell.
+-- The fallback texture is used while the client loads the item's own icon.
+local STONES = {
+    { 12404, "Dense Sharpening Stone", 135253, { 1643, 16138 } },
+    { 7964, "Solid Sharpening Stone", 135252, { 483, 9900 } },
+    { 2871, "Heavy Sharpening Stone", 135251, { 14, 2830 } },
+    { 2863, "Coarse Sharpening Stone", 135250, { 13, 2829 } },
+    { 2862, "Rough Sharpening Stone", 135249, { 40, 2828 } },
+    { 18262, "Elemental Sharpening Stone", 135228, { 2506, 22755, 22756 } },
+    { 23122, "Consecrated Sharpening Stone", 135249, { 2684, 28891, 28893 } },
+    { 211845, "Blackfathom Sharpening Stone", 134417, { 7098, 430391, 430392 } },
+    { 12643, "Dense Weightstone", nil, { 1703, 16622 } },
+    { 7965, "Solid Weightstone", nil, { 484, 9903 } },
+    { 3241, "Heavy Weightstone", nil, { 21, 3114 } },
+    { 3240, "Coarse Weightstone", nil, { 20, 3113 } },
+    { 3239, "Rough Weightstone", nil, { 19, 3112 } },
 }
 
--- Shown only until the client has the item's own icon. Consecrated is 135249 on Forever
--- (the coarse stone's 135250 is a different item).
-local STONE_FILE = {
-    [2862] = 135249,
-    [2863] = 135250,
-    [2871] = 135251,
-    [7964] = 135252,
-    [12404] = 135253,
-    [18262] = 135228,
-    [23122] = 135249,
-    [211845] = 134417,
-}
+local STONE_ITEM, STONE_FILE, stoneByKey = {}, {}, {}
+for _, stone in ipairs(STONES) do
+    local itemID, _, texture, enchants = unpack(stone, 1, 4)
+    stoneByKey["item:" .. itemID] = itemID
+    STONE_FILE[itemID] = texture
+    for _, enchantID in ipairs(enchants) do
+        STONE_ITEM[enchantID] = itemID
+    end
+end
+
+function Poisons.StoneChoices()
+    local L = ns.L
+    local options = { { key = "none", name = L["No stone selected"] } }
+    for _, stone in ipairs(STONES) do
+        options[#options + 1] = { key = "item:" .. stone[1], name = L[stone[2]] }
+    end
+    return options
+end
 
 -- Enchant file IDs shared by every rank of that poison (SpellItemEnchantment, build 1.60).
 local POISON_ICONS = {
@@ -183,19 +191,9 @@ local function CreateIcon()
     holder:SetAllPoints(frame)
     holder:SetFrameLevel(frame:GetFrameLevel() + 8)
     local charges = holder:CreateFontString(nil, "OVERLAY")
-    charges:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", -1, 2)
     frame.chargeText = charges
     local timeText = holder:CreateFontString(nil, "OVERLAY")
-    timeText:SetPoint("TOP", frame, "BOTTOM", 0, -1)
-    timeText:SetJustifyH("CENTER")
     frame.timeText = timeText
-    return frame
-end
-
-local function CreateStoneIcon()
-    local frame = CreateIcon()
-    frame.timeText:ClearAllPoints()
-    frame.timeText:SetPoint("BOTTOM", frame, "TOP", 0, 1)
     return frame
 end
 
@@ -215,8 +213,39 @@ local mainIcon = CreateIcon()
 local offIcon = CreateIcon()
 AddAlert(mainIcon)
 AddAlert(offIcon)
-local mainStone = CreateStoneIcon()
-local offStone = CreateStoneIcon()
+local mainStone = CreateIcon()
+local offStone = CreateIcon()
+
+-- Each icon inherits the HUD's visibility and scale but has its own screen anchor.
+-- The default stone anchors grow away from the poison icons as the stones get larger.
+local poisonOffset = GAP + SIZE / 2
+local placements = {
+    {
+        icon = mainIcon, group = "poisonDisplay", hand = "main", side = "LEFT",
+        point = "CENTER", x = -poisonOffset, caption = "Main-hand poison icon",
+    },
+    {
+        icon = offIcon, group = "poisonDisplay", hand = "off", side = "RIGHT",
+        point = "CENTER", x = poisonOffset, caption = "Off-hand poison icon",
+    },
+    {
+        icon = mainStone, group = "stoneDisplay", hand = "main", side = "LEFT",
+        point = "BOTTOMRIGHT", x = -poisonOffset, caption = "Main-hand stone icon",
+    },
+    {
+        icon = offStone, group = "stoneDisplay", hand = "off", side = "RIGHT",
+        point = "BOTTOMLEFT", x = poisonOffset, caption = "Off-hand stone icon",
+    },
+}
+for _, placement in ipairs(placements) do
+    local anchor = CreateFrame("Frame", nil, UIParent)
+    anchor:SetClampedToScreen(true)
+    placement.anchor = anchor
+    placement.icon:ClearAllPoints()
+    placement.icon:SetPoint("CENTER", anchor, "CENTER")
+end
+Poisons.placements = placements
+
 local lastPoisonIcon = {} -- side -> last poison texture, so an empty hand stays that icon, grey
 local stoneIconCache = {}
 
@@ -255,6 +284,7 @@ local function SelectPoison(setting)
     -- Each family's ranks appear highest first in the menu. Old selections outside
     -- the menu use that hand's normal default.
     local ranks = ranksByFamily[key] or ranksByFamily[ns.DEFAULTS.primary[setting]]
+    if not ranks then return nil end
     local inBags
     for _, rank in ipairs(ranks) do
         local recipeID, itemID = rank[3], rank[4]
@@ -270,57 +300,105 @@ local function SelectPoison(setting)
 end
 
 function Poisons.SelectedRank(setting)
-    return "item:" .. SelectPoison(setting)
+    local itemID = SelectPoison(setting)
+    return itemID and ("item:" .. itemID) or "none"
 end
 
-local function ClickPoisonEnabled()
-    return ns.db and ns.db.primary.poisonClick and not ns.InCombat()
-        and not ns.unlocked and not ns.Forms.IsPreview()
+local function SelectStone(setting)
+    return stoneByKey[ns.db.primary[setting]]
 end
 
-local function PoisonButton(icon, slot, setting)
-    -- Forever's insecure action button executes protected actions only out of combat
-    -- without making the poison icon or the movable HUD a protected frame.
+local function CanUseWeaponItem()
+    return not ns.InCombat() and not ns.unlocked and not ns.Forms.IsPreview()
+end
+
+local function WeaponItemButton(icon, slot, settings, action)
+    -- The insecure template executes item actions out of combat and leaves the HUD movable.
     local button = CreateFrame("Button", nil, icon, "InsecureActionButtonTemplate")
     button:SetAllPoints(icon)
     button:RegisterForClicks("LeftButtonUp")
+    button.rightClickEnabled = false
     button:SetAttribute("useOnKeyDown", false)
     button:SetAttribute("type1", "item")
-    button:SetScript("PreClick", function(self)
-        if ns.InCombat() then
+    button:SetAttribute("type2", "item")
+    button:Hide()
+    button:SetScript("PreClick", function(self, mouseButton)
+        local click = mouseButton == "RightButton" and 2 or 1
+        local itemAttribute, slotAttribute = "item" .. click, "target-slot" .. click
+        self:SetAttribute(itemAttribute, nil)
+        self:SetAttribute(slotAttribute, nil)
+        if click == 2 and not ns.db.primary[action.rightClick] then
             return
         end
-        self:SetAttribute("item1", nil)
-        self:SetAttribute("target-slot1", nil)
-        if not ClickPoisonEnabled() or not icon:IsVisible() or GetCursorInfo() or SpellIsTargeting() then
+        if not CanUseWeaponItem() or not self:IsVisible() or GetCursorInfo() or SpellIsTargeting() then
             return
         end
         if not Plain(GetInventoryItemID("player", slot)) then
             ns.Print(ns.L["Equip a weapon in that hand first."])
             return
         end
-        local itemID = SelectPoison(setting)
-        if not InBags(itemID) then
-            ns.Print(ns.L["The selected poison is not in your bags."])
+        local itemID = action.selectItem(settings[click])
+        if not itemID then
+            ns.Print(ns.L[action.unselected])
             return
         end
-        self:SetAttribute("item1", "item:" .. itemID)
-        self:SetAttribute("target-slot1", slot)
+        if not InBags(itemID) then
+            ns.Print(ns.L[action.notInBags])
+            return
+        end
+        self:SetAttribute(itemAttribute, "item:" .. itemID)
+        self:SetAttribute(slotAttribute, slot)
     end)
     return button
 end
 
-local mainClick, offClick
-local function RefreshPoisonButtons(event)
-    local enabled = event ~= "PLAYER_REGEN_DISABLED" and ClickPoisonEnabled()
-    if enabled and not mainClick then
-        mainClick = PoisonButton(mainIcon, INVSLOT_MAINHAND or 16, "mainHandPoison")
-        offClick = PoisonButton(offIcon, INVSLOT_OFFHAND or 17, "offHandPoison")
+local MAIN_INV_SLOT = INVSLOT_MAINHAND or 16
+local OFF_INV_SLOT = INVSLOT_OFFHAND or 17
+local poisonAction = {
+    rightClick = "poisonRightClick",
+    selectItem = SelectPoison,
+    unselected = "Choose a right-click poison for that hand first.",
+    notInBags = "The selected poison is not in your bags.",
+}
+local stoneAction = {
+    rightClick = "whetstoneRightClick",
+    selectItem = SelectStone,
+    unselected = "Choose a stone for that hand in the settings.",
+    notInBags = "The selected stone is not in your bags.",
+}
+local poisonButtons = {
+    WeaponItemButton(mainIcon, MAIN_INV_SLOT, { "mainHandPoison", "mainHandRightPoison" }, poisonAction),
+    WeaponItemButton(offIcon, OFF_INV_SLOT, { "offHandPoison", "offHandRightPoison" }, poisonAction),
+}
+local stoneButtons = {
+    WeaponItemButton(mainStone, MAIN_INV_SLOT, { "mainHandStone", "mainHandRightStone" }, stoneAction),
+    WeaponItemButton(offStone, OFF_INV_SLOT, { "offHandStone", "offHandRightStone" }, stoneAction),
+}
+
+local function RefreshItemButtons(buttons, show, rightClick)
+    for _, button in ipairs(buttons) do
+        if button.rightClickEnabled ~= rightClick then
+            button.rightClickEnabled = rightClick
+            if rightClick then
+                button:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+            else
+                button:RegisterForClicks("LeftButtonUp")
+            end
+        end
+        button:SetShown(show)
     end
-    if mainClick then
-        mainClick:SetShown(enabled and true or false)
-        offClick:SetShown(enabled and true or false)
-    end
+end
+
+local function RefreshWeaponButtons(event)
+    local primary = ns.db.primary
+    local enabled = event ~= "PLAYER_REGEN_DISABLED" and CanUseWeaponItem()
+    local poison = enabled and primary.poisonWatch and primary.poisonClick == true
+    local stone = enabled and primary.whetstone == true and primary.whetstoneClick == true
+    RefreshItemButtons(poisonButtons, poison, primary[poisonAction.rightClick] == true)
+    RefreshItemButtons(stoneButtons, stone, primary[stoneAction.rightClick] == true)
+    -- The stones overlap the poison icons. A click on a visible stone should stay there.
+    mainStone:EnableMouse(poison)
+    offStone:EnableMouse(poison)
 end
 
 -- A sharpening stone never carries charges. A positive charge count is a poison whose enchant
@@ -575,29 +653,71 @@ local function StartFlash(frame)
     end)
 end
 
-local function ShowAlert(frame, side)
+local TEXT_INSIDE = {
+    insideTop = { "CENTER", "TOP" },
+    insideBottom = { "CENTER", "BOTTOM" },
+    insideLeft = { "LEFT", "MIDDLE" },
+    insideRight = { "RIGHT", "MIDDLE" },
+}
+
+local TEXT_ANCHORS = {
+    outsideTop = { "BOTTOM", "TOP", 0, 1 },
+    outsideBottom = { "TOP", "BOTTOM", 0, -1 },
+    outsideLeft = { "RIGHT", "LEFT", -1, 0 },
+    outsideRight = { "LEFT", "RIGHT", 1, 0 },
+    countCorner = { "BOTTOMRIGHT", "BOTTOMRIGHT", -1, 2 },
+    mainWarning = { "TOPRIGHT", "TOPRIGHT", 1, 1 },
+    offWarning = { "TOPLEFT", "TOPLEFT", -1, 1 },
+}
+
+local function PlaceLabel(label, icon, position, fallback)
+    local inside = TEXT_INSIDE[position]
+    local placement = inside or TEXT_ANCHORS[position] or TEXT_ANCHORS[fallback]
+    if label.weaponTextPlacement == placement then return end
+    label.weaponTextPlacement = placement
+    label:ClearAllPoints()
+    if inside then
+        label:SetPoint("TOPLEFT", icon, "TOPLEFT", 1, -1)
+        label:SetPoint("BOTTOMRIGHT", icon, "BOTTOMRIGHT", -1, 1)
+        label:SetJustifyH(inside[1])
+        label:SetJustifyV(inside[2])
+        label:SetWordWrap(false)
+    else
+        local point, relativePoint, x, y = unpack(placement)
+        label:SetPoint(point, icon, relativePoint, x, y)
+        label:SetJustifyH("CENTER")
+        label:SetJustifyV("MIDDLE")
+        label:SetWordWrap(true)
+    end
+end
+
+local function MissingLabel(template, default)
+    return (template:gsub("{default}", function() return default end))
+end
+
+local function DrawLabel(label, settings, font, text, color, words)
+    if text == "" then
+        label:Hide()
+        return
+    end
+    if font == "auto" then font = nil end
+    Style.SetFont(label, ns.Clamp(settings.size, 6, 36), words or text:find("[\128-\255]"), font)
+    label:SetTextColor(Style.Color(color or settings.color))
+    label:SetText(text)
+    label:Show()
+end
+
+local function ShowAlert(frame, side, labels)
     frame.missingAlert = true
     local mark = frame.alertMark
-    Style.SetFont(mark, 16)
-    mark:SetTextColor(POISON_RED[1], POISON_RED[2], POISON_RED[3], 1)
-    mark:SetText("!")
-    mark:ClearAllPoints()
-    if side == "main" then
-        mark:SetPoint("TOPRIGHT", frame, "TOPRIGHT", 1, 1)
-    else
-        mark:SetPoint("TOPLEFT", frame, "TOPLEFT", -1, 1)
-    end
-    mark:Show()
+    PlaceLabel(mark, frame, labels.mark.position, side == "main" and "mainWarning" or "offWarning")
+    DrawLabel(mark, labels.mark, labels.font, labels.mark.text, labels.missing.color)
     if frame.alertPlate then
         frame.alertPlate:Hide()
     end
-    local text = frame.timeText
-    text:ClearAllPoints()
-    text:SetPoint("TOP", frame, "BOTTOM", 0, -1)
-    Style.SetFont(text, 13, true)
-    text:SetTextColor(POISON_RED[1], POISON_RED[2], POISON_RED[3], 1)
-    text:SetText(ns.L["Apply poison"])
-    text:Show()
+    PlaceLabel(frame.timeText, frame, labels.missing.position, "outsideBottom")
+    local text = MissingLabel(labels.missing.text, ns.L["Apply poison"])
+    DrawLabel(frame.timeText, labels.missing, labels.font, text, nil, true)
 end
 
 local function HideAlert(frame)
@@ -609,12 +729,11 @@ local function HideAlert(frame)
     if frame.alertPlate then
         frame.alertPlate:Hide()
     end
-    frame.timeText:ClearAllPoints()
-    frame.timeText:SetPoint("TOP", frame, "BOTTOM", 0, -1)
 end
 
--- Always shown. A spent hand keeps the last poison's icon, grey, with "apply poison" under it.
+-- A spent hand keeps the last poison's icon, grey, and displays the configured warning.
 local function ApplyOne(frame, poison, side)
+    local labels = ns.db.poisonDisplay.labels
     local icon = PoisonIcon(poison)
     if icon and not ns.Forms.IsPreview() then
         lastPoisonIcon[side] = icon
@@ -631,7 +750,7 @@ local function ApplyOne(frame, poison, side)
     PaintPoison(frame, spent)
     if spent then
         frame.chargeText:Hide()
-        ShowAlert(frame, side)
+        ShowAlert(frame, side, labels)
         if PoisonFlash() then
             if not frame.alertFlashing then
                 PaintMissingBorder(frame, 1)
@@ -653,30 +772,19 @@ local function ApplyOne(frame, poison, side)
     end
     local charges = poison.charges
     if type(charges) == "number" then
-        Style.SetFont(frame.chargeText, 12)
-        if charges <= 5 then
-            frame.chargeText:SetTextColor(1, 0.25, 0.2, 1)
-        else
-            frame.chargeText:SetTextColor(1, 1, 1, 1)
-        end
-        frame.chargeText:SetText(math.floor(charges + 0.5))
-        frame.chargeText:Show()
+        PlaceLabel(frame.chargeText, frame, labels.charges.position, "countCorner")
+        DrawLabel(frame.chargeText, labels.charges, labels.font, tostring(math.floor(charges + 0.5)),
+            charges <= 5 and labels.charges.lowColor or nil)
     else
         frame.chargeText:Hide()
     end
     if poison.seconds then
-        Style.SetFont(frame.timeText, 10)
-        frame.timeText:SetTextColor(1, 0.85, 0.2, 1)
-        frame.timeText:SetText(TimeLabel(poison.seconds))
-        frame.timeText:Show()
+        PlaceLabel(frame.timeText, frame, labels.timer.position, "outsideBottom")
+        DrawLabel(frame.timeText, labels.timer, labels.font, TimeLabel(poison.seconds))
     else
         frame.timeText:Hide()
     end
     frame:Show()
-end
-
-local function StonesEnabled()
-    return ns.db and ns.db.primary and ns.db.primary.whetstone
 end
 
 local function PaintStone(frame, missing)
@@ -698,115 +806,101 @@ local function PaintStone(frame, missing)
     end
 end
 
--- `stone` nil is the missing state: dim icon, amber edge, "no stone" above it.
+-- A missing stone has a dim icon, amber edge and the configured warning.
 -- A real stone uses that item's icon, read again here in case it arrived after the pick.
-local function ApplyStone(frame, stone)
+local function ApplyStone(frame, stone, setting)
     frame.chargeText:Hide()
-    local icon = MISSING_STONE
-    if stone then
-        icon = (stone.itemID and ItemIcon(stone.itemID)) or stone.iconID or (stone.itemID and STONE_FILE[stone.itemID]) or MISSING_STONE
-    end
+    local itemID = stone and stone.itemID or (ns.db.primary.whetstoneClick and SelectStone(setting))
+    local icon = ItemIcon(itemID) or (stone and stone.iconID) or STONE_FILE[itemID] or MISSING_STONE
     frame.texture:SetTexture(icon)
     Style.CropIcon(frame.texture)
     Style.ApplyIconLook(frame)
     PaintStone(frame, not stone)
-    if stone then
-        Style.SetFont(frame.timeText, 9)
-        frame.timeText:SetTextColor(1, 1, 1, 1)
-        if stone.seconds then
-            frame.timeText:SetText(TimeLabel(stone.seconds))
-            frame.timeText:Show()
-        else
-            frame.timeText:Hide()
-        end
+    local labels = ns.db.stoneDisplay.labels
+    if not stone then
+        PlaceLabel(frame.timeText, frame, labels.missing.position, "outsideTop")
+        local text = MissingLabel(labels.missing.text, ns.L["No stone"])
+        DrawLabel(frame.timeText, labels.missing, labels.font, text, nil, true)
+    elseif stone.seconds then
+        PlaceLabel(frame.timeText, frame, labels.timer.position, "outsideTop")
+        DrawLabel(frame.timeText, labels.timer, labels.font, TimeLabel(stone.seconds))
     else
-        Style.SetFont(frame.timeText, 9, true)
-        frame.timeText:SetTextColor(STONE_AMBER[1], STONE_AMBER[2], STONE_AMBER[3], 1)
-        frame.timeText:SetText(ns.L["No stone"])
-        frame.timeText:Show()
+        frame.timeText:Hide()
     end
     frame:Show()
 end
 
-local function PlaceStone(stone, poison, side)
-    local primary = ns.modules.ResourceBars.primary
-    -- Halfway from the outer top corner to the poison's centre.
-    local inset = SIZE * 0.25
-    stone:ClearAllPoints()
-    if side == "main" then
-        if poison:IsShown() then
-            stone:SetPoint("CENTER", poison, "TOPLEFT", inset, -inset)
-        else
-            stone:SetPoint("CENTER", primary, "TOPLEFT", -GAP, 0)
-        end
-    elseif poison:IsShown() then
-        stone:SetPoint("CENTER", poison, "TOPRIGHT", -inset, -inset)
+local function PlaceIcon(placement, primary, scale, size)
+    local anchor = placement.anchor
+    anchor:SetSize(size * scale, size * scale)
+    if anchor:IsMovable() then return end
+    local position = ns.db[placement.group][placement.hand]
+    anchor:ClearAllPoints()
+    if position.saved then
+        anchor:SetPoint("CENTER", UIParent, "CENTER", position.x, position.y)
     else
-        stone:SetPoint("CENTER", primary, "TOPRIGHT", GAP, 0)
+        anchor:SetPoint(placement.point, primary, placement.side, placement.x * scale, 0)
     end
 end
 
 local function Update()
     local primary = ns.modules.ResourceBars and ns.modules.ResourceBars.primary
-    if not primary or not ns.db or not ns.db.primary.enabled or not primary:IsShown() then
+    local settings = ns.db and ns.db.primary
+    local show = primary and settings and settings.enabled and primary:IsShown()
+    local watchPoison = show and settings.poisonWatch
+    local watchStone = show and settings.whetstone
+
+    if not watchPoison then
         StopFlash(mainIcon)
         StopFlash(offIcon)
         mainIcon:Hide()
         offIcon:Hide()
+    end
+    if not watchStone then
         mainStone:Hide()
         offStone:Hide()
+    end
+    if not (watchPoison or watchStone) then return end
+
+    if ns.Forms.IsPreview() then
+        if watchPoison then
+            ApplyOne(mainIcon, { iconID = 132273, charges = 40, seconds = 25 * 60 }, "main")
+            ApplyOne(offIcon, { iconID = 132290, charges = 4, seconds = 8 * 60 + 20 }, "off")
+        end
+        if watchStone then
+            ApplyStone(mainStone, { itemID = 12404, iconID = 135253, seconds = 28 * 60 }, "mainHandStone")
+            ApplyStone(offStone, nil, "offHandStone")
+        end
         return
     end
-    local watch = StonesEnabled()
-    if ns.Forms.IsPreview() then
-        ApplyOne(mainIcon, { iconID = 132273, charges = 40, seconds = 25 * 60 }, "main")
-        ApplyOne(offIcon, { iconID = 132290, charges = 4, seconds = 8 * 60 + 20 }, "off")
-        if watch then
-            ApplyStone(mainStone, { itemID = 12404, iconID = 135253, seconds = 28 * 60 })
-            ApplyStone(offStone, nil)
-        else
-            mainStone:Hide()
-            offStone:Hide()
-        end
-    else
-        local mainHand = ReadHand(MAIN_SLOT, "main")
-        local offHand = ReadHand(OFF_SLOT, "off")
+
+    local mainHand = ReadHand(MAIN_SLOT, "main")
+    local offHand = ReadHand(OFF_SLOT, "off")
+    if watchPoison then
         ApplyOne(mainIcon, PickPoison(mainHand), "main")
         ApplyOne(offIcon, PickPoison(offHand), "off")
-        if watch then
-            ApplyStone(mainStone, PickStone(mainHand))
-            ApplyStone(offStone, PickStone(offHand))
-        else
-            mainStone:Hide()
-            offStone:Hide()
-        end
     end
-    if mainStone:IsShown() then
-        PlaceStone(mainStone, mainIcon, "main")
-    end
-    if offStone:IsShown() then
-        PlaceStone(offStone, offIcon, "off")
+    if watchStone then
+        ApplyStone(mainStone, PickStone(mainHand), "mainHandStone")
+        ApplyStone(offStone, PickStone(offHand), "offHandStone")
     end
 end
 
 function Poisons:Refresh()
     local primary = ns.modules.ResourceBars.primary
     local level = primary:GetFrameLevel() + 20
-    for _, frame in ipairs({ mainIcon, offIcon }) do
-        frame:SetSize(SIZE, SIZE)
-        frame:SetFrameLevel(level)
+    local scale = ns.hud:GetEffectiveScale() / UIParent:GetEffectiveScale()
+    local stoneSize = ns.Clamp(ns.db.stoneDisplay.size, unpack(STONE_SIZE_RANGE))
+    for _, placement in ipairs(placements) do
+        local frame = placement.icon
+        local stone = placement.group == "stoneDisplay"
+        local size = stone and stoneSize or SIZE
+        frame:SetSize(size, size)
+        frame:SetFrameLevel(level + (stone and 12 or 0))
         Style.ApplyIconLook(frame)
+        PlaceIcon(placement, primary, scale, size)
     end
-    for _, frame in ipairs({ mainStone, offStone }) do
-        frame:SetSize(STONE_SIZE, STONE_SIZE)
-        frame:SetFrameLevel(level + 12)
-        Style.ApplyIconLook(frame)
-    end
-    mainIcon:ClearAllPoints()
-    offIcon:ClearAllPoints()
-    mainIcon:SetPoint("RIGHT", primary, "LEFT", -GAP, 0)
-    offIcon:SetPoint("LEFT", primary, "RIGHT", GAP, 0)
-    RefreshPoisonButtons()
+    RefreshWeaponButtons()
     Update()
 end
 
@@ -824,18 +918,15 @@ driver:SetScript("OnUpdate", function(_, dt)
 end)
 
 function Poisons:OnEnable()
-    ns.On("PLAYER_REGEN_DISABLED", RefreshPoisonButtons)
-    ns.On("PLAYER_REGEN_ENABLED", RefreshPoisonButtons)
-    ns.Listen("UNLOCK_CHANGED", RefreshPoisonButtons)
+    ns.On("PLAYER_REGEN_DISABLED", RefreshWeaponButtons)
+    ns.On("PLAYER_REGEN_ENABLED", RefreshWeaponButtons)
+    ns.Listen("UNLOCK_CHANGED", RefreshWeaponButtons)
     ns.On("PLAYER_EQUIPMENT_CHANGED", Update)
     ns.On("GET_ITEM_INFO_RECEIVED", Update)
     ns.OnUnit("UNIT_INVENTORY_CHANGED", Update)
     ns.Listen("FORM_CHANGED", Update)
-    for itemID in pairs(STONE_FILE) do
-        ItemIcon(itemID)
-    end
-    for _, itemID in pairs(STONE_ITEM) do
-        ItemIcon(itemID)
+    for _, stone in ipairs(STONES) do
+        ItemIcon(stone[1])
     end
     Update()
 end
